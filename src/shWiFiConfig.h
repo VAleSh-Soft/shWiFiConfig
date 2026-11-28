@@ -57,7 +57,6 @@ public:
    */
   void setCheckTimer(uint32_t _timer);
 
-#ifndef WIFI_CONFIG_LOG_OFF
   /**
    * @brief установка интерфейса для вывода отладочных сообщений
    *
@@ -71,7 +70,6 @@ public:
    * @param log_on true - включено; false - выключено
    */
   void setLogOnState(bool log_on);
-#endif
 
   /**
    * @brief включение/отключение шифрования паролей
@@ -261,7 +259,6 @@ public:
    */
   uint32_t getCheckTimer();
 
-#ifndef WIFI_CONFIG_LOG_OFF
   /**
    * @brief включена или нет выдача сообщений о работе модуля через Serial
    *
@@ -269,7 +266,6 @@ public:
    * @return false
    */
   bool getLogOnState();
-#endif
 
   /**
    * @brief получение текущего режима работы WiFi-модуля
