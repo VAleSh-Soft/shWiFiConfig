@@ -67,6 +67,8 @@ static bool badPassword = false;
 static WiFiMode_t curMode = WIFI_OFF;
 static String fileName = "/wifi.json";
 static uint8_t eepromStartIndex = WC_DEFAULT_EEPROM_START_INDEX;
+static bool noSleep = false;
+
 
 // ==== Имена JSON-параметров ========================
 static const String ap_ssid_str = "ap_ssid";
@@ -824,6 +826,7 @@ static bool start_sta(const String &ssid,
     led.init(100, true);
     WFC_PRINT(F("Connecting to WiFi network "));
     WFC_PRINTLN(ssid);
+    (noSleep) ? WiFi.setSleep(WIFI_PS_NONE) : WiFi.setSleep(WIFI_PS_MIN_MODEM);
     WiFi.begin(ssid.c_str(), pass.c_str());
     result = WiFi.waitForConnectResult() == WL_CONNECTED;
     if (result)
@@ -969,7 +972,11 @@ void shWiFiConfig::setCryptState(bool _state, const String &_crypt_key)
 
 void shWiFiConfig::setNoWiFiSleepMode(bool _flag)
 {
-  (_flag) ? WiFi.setSleep(WIFI_PS_NONE) : WiFi.setSleep(WIFI_PS_MIN_MODEM);
+  noSleep = _flag;
+  if (curMode == WIFI_STA || curMode == WIFI_AP_STA)
+  {
+    (_flag) ? WiFi.setSleep(WIFI_PS_NONE) : WiFi.setSleep(WIFI_PS_MIN_MODEM);
+  }
 }
 
 void shWiFiConfig::setApSsid(const String &ap_ssid)
