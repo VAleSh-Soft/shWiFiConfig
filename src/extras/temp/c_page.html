@@ -432,6 +432,10 @@
               max="600"
             />
           </label>
+          <label class="field" id="sw_to_sap_lab">
+            <span>Переключать в режим AP при потере WiFi-соединения</span>
+            <input type="checkbox" name="sw_to_sap" id="sw_to_sap" />
+          </label>
         </div>
         <div class="save-row">
           <button class="btn" onclick="window.open('/', '_self', false)">
@@ -598,6 +602,7 @@
             a_pass: document.getElementById("a_pass").value,
             led_on: document.getElementById("led_on").checked,
             c_intvl: document.getElementById("c_intvl").value,
+            sw_to_sap: document.getElementById("sw_to_sap").checked,
           };
           var xhr = new XMLHttpRequest();
           xhr.open("POST", "/wifi_setconfig", true);
@@ -718,6 +723,7 @@
             } else {
               document.getElementById("led_on").checked = doc.led_on == 1;
             }
+            document.getElementById("sw_to_sap").checked = doc.sw_to_sap == 1;
           }
         };
         request.send();
@@ -833,6 +839,9 @@
         .addEventListener("input", enableBtnSave);
       document
         .getElementById("led_on")
+        .addEventListener("input", enableBtnSave);
+      document
+        .getElementById("sw_to_sap")
         .addEventListener("input", enableBtnSave);
       document.addEventListener("DOMContentLoaded", getConfig);
     </script>

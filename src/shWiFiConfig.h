@@ -606,6 +606,21 @@ public:
   void checkStaConnection();
 
   /**
+   * @brief включить/выключить переключение в режим точки доступа после потери WiFi-соединения
+   *
+   * @param _flag true - переключать в режим точки доступа, false - не переключать
+   */
+  void setSwitchToSoftApMode(bool _flag = true);
+
+  /**
+   * @brief получение состояния опции переключения в режим точки доступа после потери соединения
+   *
+   * @return true
+   * @return false
+   */
+  bool getSwitchToSoftApMode();
+
+  /**
    * @brief проверка авторизации пользователя для защиты пользовательских страниц
    * Web-сервера.
    *

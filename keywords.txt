@@ -81,6 +81,9 @@ startSTA	KEYWORD2
 findAp	KEYWORD2
 findSavedAp	KEYWORD2
 checkStaConnection	KEYWORD2
+setSwitchToSoftApMode	KEYWORD2
+getSwitchToSoftApMode	KEYWORD2
+
 setPin	KEYWORD2
 init	KEYWORD2
 stopLed	KEYWORD2

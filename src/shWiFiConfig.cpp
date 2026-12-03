@@ -62,13 +62,13 @@ static bool useLed = true;
 static bool ledOn = true;
 static int8_t ledPin = -1;
 static uint32_t checkInterval = WC_DEFAULT_CHECK_INTERVAL;
+static bool switchToSoftApFlag = true;
 
 static bool badPassword = false;
 static WiFiMode_t curMode = WIFI_OFF;
 static String fileName = "/wifi.json";
 static uint8_t eepromStartIndex = WC_DEFAULT_EEPROM_START_INDEX;
 static bool noSleep = false;
-
 
 // ==== Имена JSON-параметров ========================
 static const String ap_ssid_str = "ap_ssid";
@@ -93,6 +93,7 @@ static const String use_led_str = "use_led";
 static const String led_on_off_str = "led_on";
 static const String crypt_on_off_str = "crypt";
 static const String check_interval_str = "c_intvl";
+static const String switch_to_softap_str = "sw_to_sap";
 
 // ===================================================
 
@@ -586,18 +587,18 @@ static void readJsonSetting(StaticJsonDocument<CONFIG_SIZE> &doc,
 {
   bool crpt = false;
 
-  // указатели на имена параметров, чтобы не копировать 17 строк при каждом вызове
+  // указатели на имена параметров, чтобы не копировать 20 строк при каждом вызове
   const String *_str[] = {&ap_ssid_str, &ap_pass_str, &pass_str, &a_name_str,
                           &a_pass_str, &ssid_str, &ap_ip_str, &ap_gateway_str,
                           &ap_mask_str, &ip_str, &gateway_str, &mask_str, &dns1_str, &dns2_str,
                           &static_ip_str, &ap_sta_mode_str, &use_adm_pass_str,
-                          &led_on_off_str, &crypt_on_off_str};
+                          &led_on_off_str, &crypt_on_off_str, &switch_to_softap_str};
 
   String *str_val[] = {&apSsid, &apPass, &staPass, &admName, &admPass, &staSsid};
 
   IPAddress *ip_val[] = {&apIP, &apGateway, &apMask, &staIP, &staGateway, &staMask, &staDns1, &staDns2};
 
-  bool *bool_val[] = {&staticIP, &ap_sta_mode, &useAdmPass, &ledOn, &crpt};
+  bool *bool_val[] = {&staticIP, &ap_sta_mode, &useAdmPass, &ledOn, &crpt, &switchToSoftApFlag};
 
   if (!doc[check_interval_str].isNull())
   {
@@ -608,7 +609,7 @@ static void readJsonSetting(StaticJsonDocument<CONFIG_SIZE> &doc,
     }
   }
 
-  for (uint8_t i = 14; i < 19; i++)
+  for (uint8_t i = 14; i < 20; i++)
   {
     if (!doc[*_str[i]].isNull())
     {
@@ -714,6 +715,7 @@ static void writeSettingInJson(StaticJsonDocument<CONFIG_SIZE> &doc, bool to_cry
   doc[led_on_off_str] = (uint8_t)ledOn;
   doc[crypt_on_off_str] = (uint8_t)crypt_data.getCryptState();
   doc[check_interval_str] = checkInterval / 1000;
+  doc[switch_to_softap_str] = (uint8_t)switchToSoftApFlag;
 }
 
 // ===================================================
@@ -1280,17 +1282,21 @@ void shWiFiConfig::checkStaConnection()
   if (curMode == WIFI_STA || curMode == WIFI_AP_STA)
   // если мы не в режиме точки доступа
   {
-    // если связь потеряна и переключение на точку доступа не отключено
+    // если связь потеряна
     if (!WiFi.isConnected())
     {
       WFC_PRINTLN(F("WiFi connection lost"));
-      // если пропала связь с роутером, перейти в режим точки доступа
-      WiFi.disconnect();
-      if (curMode == WIFI_AP_STA)
+      // если переключение на точку доступа включено
+      if (switchToSoftApFlag)
       {
-        WiFi.softAPdisconnect();
+        // перейти в режим точки доступа
+        WiFi.disconnect();
+        if (curMode == WIFI_AP_STA)
+        {
+          WiFi.softAPdisconnect();
+        }
+        start_ap(apSsid, apPass);
       }
-      start_ap(apSsid, apPass);
     }
   }
   else
@@ -1316,6 +1322,16 @@ void shWiFiConfig::checkStaConnection()
       led.init(500);
     }
   }
+}
+
+void shWiFiConfig::setSwitchToSoftApMode(bool _flag)
+{
+  switchToSoftApFlag = _flag;
+}
+
+bool shWiFiConfig::getSwitchToSoftApMode()
+{
+  return switchToSoftApFlag;
 }
 
 // ==== LedState class ===============================
