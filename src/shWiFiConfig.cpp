@@ -147,6 +147,89 @@ static bool start_ap(const String &ssid,
 static bool check_ssid_length(const String &_ssid);
 static bool check_pass_length(const String &_pass);
 
+// ==== защита soft WDT при операциях с flash =========
+//
+// на esp8266 операции с flash не кормят soft WDT: ни мусорщик SPIFFS,
+// ни ядро файловой системы не вызывают yield() или system_soft_wdt_feed().
+// ESP.wdtEnable(N) в ядре ESP8266 3.1.2 игнорирует аргумент, так что
+// расширить таймаут невозможно. остаётся только снимать watchdog на время
+// операции. это безопасно: чтение/запись файла конфигурации заведомо
+// короче 6 секунд, после которых срабатывает неотключаемый hard WDT.
+
+static void feed_watchdog()
+{
+#if defined(ARDUINO_ARCH_ESP8266)
+  ESP.wdtFeed();
+#else
+  yield();
+#endif
+}
+
+class WFC_WdtFeedingFile : public Print
+{
+public:
+  WFC_WdtFeedingFile(File &_file, size_t _chunk = 128)
+      : configFile(_file), chunk(_chunk), pending(0)
+  {
+  }
+
+  size_t write(uint8_t b) override
+  {
+    return write(&b, 1);
+  }
+
+  size_t write(const uint8_t *buffer, size_t size) override
+  {
+    size_t written = configFile.write(buffer, size);
+    pending += written;
+    if (pending >= chunk)
+    {
+      pending = 0;
+      feed_watchdog();
+    }
+    return written;
+  }
+
+private:
+  File &configFile;
+  size_t chunk;
+  size_t pending;
+};
+
+#if defined(ARDUINO_ARCH_ESP8266)
+// счетчик вложенности: load_from_file вызывает save_config_to_file, когда файл
+// не найден. без счетчика первый деструктор вернул бы watchdog в строй раньше времени
+static int8_t wdt_depth = 0;
+#endif
+
+class WFC_FlashWdtGuard
+{
+public:
+  WFC_FlashWdtGuard()
+  {
+#if defined(ARDUINO_ARCH_ESP8266)
+    if (wdt_depth++ == 0)
+    {
+      ESP.wdtDisable();
+    }
+#endif
+  }
+
+  ~WFC_FlashWdtGuard()
+  {
+#if defined(ARDUINO_ARCH_ESP8266)
+    if (--wdt_depth == 0)
+    {
+      ESP.wdtFeed();
+      ESP.wdtEnable((uint32_t)0);
+    }
+#endif
+  }
+
+  WFC_FlashWdtGuard(const WFC_FlashWdtGuard &) = delete;
+  WFC_FlashWdtGuard &operator=(const WFC_FlashWdtGuard &) = delete;
+};
+
 // ===================================================
 
 static String cached_realm = "";
@@ -426,6 +509,9 @@ static bool save_config_to_eeprom(DynamicJsonDocument &doc)
 {
   WFC_PRINTLN(F("Save WiFi settings to EEPROM"));
 
+  // EEPROM.commit() на esp8266/esp32 работает с flash и не кормит soft WDT
+  WFC_FlashWdtGuard wdt_guard;
+
   bool result = false;
   uint16_t size = measureJson(doc) + 1; // вычисляем размер JSON-строки плюс нулевой символ
 
@@ -449,18 +535,20 @@ static bool save_config_to_file(DynamicJsonDocument &doc)
 
   bool result = false;
 
-  //   // удалить существующий файл, иначе конфигурация будет добавлена ​​к файлу
-  //   file_system->remove(fileName);
+  // open/write/close целиком вне действия soft WDT - см. WFC_FlashWdtGuard
+  WFC_FlashWdtGuard wdt_guard;
 
-  // Открыть файл для записи
+  // режим "w" уже дает OM_CREATE | OM_TRUNCATE, так что файл обрезается,
+  // а не дополняется; предварительный remove() был лишней тяжелой операцией
   configFile = file_system->open(fileName, "w");
   if (!configFile)
   {
     WFC_PRINTLN(F("Failed to create WiFi configuration file"));
     return (result);
   }
-  // сериализовать JSON-файл
-  result = serializeJson(doc, configFile);
+  // сериализовать JSON-файл с периодической подкормкой watchdog
+  WFC_WdtFeedingFile out(configFile);
+  result = serializeJson(doc, out);
   configFile.close();
 
   return result;
@@ -498,6 +586,9 @@ static bool load_from_eeprom(DynamicJsonDocument &doc,
 {
   WFC_PRINTLN(F("Load WiFi settings from EEPROM"));
 
+  // EEPROM-чтение на esp8266 работает через flash и не кормит soft WDT
+  WFC_FlashWdtGuard wdt_guard;
+
   uint16_t len = get_json_size(eepromStartIndex);
   if (len > CONFIG_SIZE || len == 0)
   {
@@ -519,10 +610,15 @@ static bool load_from_eeprom(DynamicJsonDocument &doc,
 static bool load_from_file(DynamicJsonDocument &doc,
                            DeserializationError &error)
 {
+  File configFile;
+  // exists/open/deserializeJson/close тоже блокируют CPU в flash - см.
+  // WFC_FlashWdtGuard. save_config_to_file при отсутствии файла попадет под
+  // вложенный guard, для чего в нем и нужен счетчик вложенности
+  WFC_FlashWdtGuard wdt_guard;
+
   WFC_PRINT(F("Load WiFi settings from file "));
   WFC_PRINTLN(fileName);
 
-  File configFile;
   // находим и открываем для чтения файл конфигурации
   bool result = file_system->exists(fileName) &&
                 (configFile = file_system->open(fileName, "r"));
