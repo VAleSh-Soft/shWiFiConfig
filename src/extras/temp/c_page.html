@@ -616,6 +616,8 @@
                 "'>Войти снова</a></h4>";
               return;
             }
+            document.head.innerHTML =
+              "<META http-equiv='refresh' content='5;URL=/'>";
             document.body.innerHTML = this.responseText;
           };
           xhr.onerror = function () {

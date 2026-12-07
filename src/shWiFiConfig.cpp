@@ -110,19 +110,19 @@ static void set_config();
 static void _begin(shWebServer *_server,
                    const String &_config_page = "/wifi_config");
 
-static bool save_config_to_eeprom(StaticJsonDocument<CONFIG_SIZE> &doc);
-static bool save_config_to_file(StaticJsonDocument<CONFIG_SIZE> &doc);
+static bool save_config_to_eeprom(DynamicJsonDocument &doc);
+static bool save_config_to_file(DynamicJsonDocument &doc);
 static bool save_config();
 
-static bool load_from_eeprom(StaticJsonDocument<CONFIG_SIZE> &doc,
+static bool load_from_eeprom(DynamicJsonDocument &doc,
                              DeserializationError &error);
-static bool load_from_file(StaticJsonDocument<CONFIG_SIZE> &doc,
+static bool load_from_file(DynamicJsonDocument &doc,
                            DeserializationError &error);
 static bool load_config();
 
-static void readJsonSetting(StaticJsonDocument<CONFIG_SIZE> &doc,
+static void readJsonSetting(DynamicJsonDocument &doc,
                             bool toReWrite = false);
-static void writeSettingInJson(StaticJsonDocument<CONFIG_SIZE> &doc,
+static void writeSettingInJson(DynamicJsonDocument &doc,
                                bool to_crypt = false);
 
 static bool find_ap(const String &ssid);
@@ -263,7 +263,7 @@ static void handleReadSetting()
     return deny_access();
   }
 
-  StaticJsonDocument<CONFIG_SIZE> doc;
+  DynamicJsonDocument doc(CONFIG_SIZE);
 
   writeSettingInJson(doc);
   doc[use_combo_mode_str] = (uint8_t)useComboMode;
@@ -284,19 +284,20 @@ static void handleWriteSetting()
 
   if (http_server->hasArg("plain") == false)
   {
-    http_server->send_P(400, TEXT_PLAIN, FAIL_RESPONSE);
+    http_server->send(400, TEXT_PLAIN, F("<p align='center'>Save error, try again...</p>"));
     WFC_PRINTLN(F("Failed to save configuration data, data not found"));
     return;
   }
 
   String json = http_server->arg("plain");
 
-  StaticJsonDocument<CONFIG_SIZE> doc;
+  DynamicJsonDocument doc(CONFIG_SIZE);
 
   // Deserialize the JSON document
   DeserializationError error = deserializeJson(doc, json);
   if (error)
   {
+    http_server->send(400, TEXT_PLAIN, F("<p align='center'>Save error, try again...</p>"));
     WFC_PRINTLN(F("Failed to save configuration data, invalid json data"));
     WFC_PRINTLN(error.f_str());
   }
@@ -354,14 +355,19 @@ static void handleWriteSetting()
       WFC_PRINTLN("");
       WFC_PRINTLN(F("The module will be reconnected, wait.."));
       WFC_PRINTLN("");
-      http_server->send_P(200, TEXT_HTML, SUCCESS_RESPONSE_0);
+      String msg = F("<p align='center'>The module will be reconnected to <a href='http://") +
+                   staIP.toString() +
+                   F("'>http://") +
+                   staIP.toString() +
+                   F("</a>, wait...</p>");
+      http_server->send(200, TEXT_HTML, msg);
       delay(100);
       stop_wifi();
       start_wifi();
     }
     else
     {
-      http_server->send_P(200, TEXT_HTML, SUCCESS_RESPONSE_1);
+      http_server->send(200, TEXT_HTML, F("<p align='center'>Save settings...</p>"));
     }
     led.setUseLed(ledOn);
   }
@@ -381,9 +387,9 @@ static void handleGetApList()
   uint16_t count = 10; // 10 символов - это количество служебных символов в json-строке списка - {"aps":[]}
 
 #if defined(ARDUINO_ARCH_ESP8266)
-  StaticJsonDocument<1024> doc;
+  DynamicJsonDocument doc(1024);
 #else
-  StaticJsonDocument<2048> doc;
+  DynamicJsonDocument doc(2048);
 #endif
   if (n > 0)
   {
@@ -416,7 +422,7 @@ static void handleGetApList()
 
 // ===================================================
 
-static bool save_config_to_eeprom(StaticJsonDocument<CONFIG_SIZE> &doc)
+static bool save_config_to_eeprom(DynamicJsonDocument &doc)
 {
   WFC_PRINTLN(F("Save WiFi settings to EEPROM"));
 
@@ -434,7 +440,7 @@ static bool save_config_to_eeprom(StaticJsonDocument<CONFIG_SIZE> &doc)
   return (result);
 }
 
-static bool save_config_to_file(StaticJsonDocument<CONFIG_SIZE> &doc)
+static bool save_config_to_file(DynamicJsonDocument &doc)
 {
   File configFile;
 
@@ -467,7 +473,7 @@ static bool save_config()
   // Allocate a temporary JsonDocument
   // Don't forget to change the capacity to match your requirements.
   // Use https://arduinojson.org/assistant to compute the capacity.
-  StaticJsonDocument<CONFIG_SIZE> doc;
+  DynamicJsonDocument doc(CONFIG_SIZE);
 
   // задать данные для сохранения
   writeSettingInJson(doc, crypt_data.getCryptState());
@@ -487,7 +493,7 @@ static bool save_config()
   return (result);
 }
 
-static bool load_from_eeprom(StaticJsonDocument<CONFIG_SIZE> &doc,
+static bool load_from_eeprom(DynamicJsonDocument &doc,
                              DeserializationError &error)
 {
   WFC_PRINTLN(F("Load WiFi settings from EEPROM"));
@@ -510,7 +516,7 @@ static bool load_from_eeprom(StaticJsonDocument<CONFIG_SIZE> &doc,
   return (!error);
 }
 
-static bool load_from_file(StaticJsonDocument<CONFIG_SIZE> &doc,
+static bool load_from_file(DynamicJsonDocument &doc,
                            DeserializationError &error)
 {
   WFC_PRINT(F("Load WiFi settings from file "));
@@ -547,7 +553,7 @@ static bool load_config()
 {
   bool result = false;
 
-  StaticJsonDocument<CONFIG_SIZE> doc;
+  DynamicJsonDocument doc(CONFIG_SIZE);
   DeserializationError error;
 
   result = (use_eeprom) ? load_from_eeprom(doc, error)
@@ -582,7 +588,7 @@ static bool load_config()
   return (result);
 }
 
-static void readJsonSetting(StaticJsonDocument<CONFIG_SIZE> &doc,
+static void readJsonSetting(DynamicJsonDocument &doc,
                             bool toReWrite)
 {
   bool crpt = false;
@@ -693,7 +699,7 @@ static void readJsonSetting(StaticJsonDocument<CONFIG_SIZE> &doc,
   }
 }
 
-static void writeSettingInJson(StaticJsonDocument<CONFIG_SIZE> &doc, bool to_crypt)
+static void writeSettingInJson(DynamicJsonDocument &doc, bool to_crypt)
 {
   doc[ap_ssid_str] = (to_crypt) ? crypt_data.encode(apSsid, 0) : apSsid;
   doc[ap_pass_str] = (to_crypt) ? crypt_data.encode(apPass, 1) : apPass;

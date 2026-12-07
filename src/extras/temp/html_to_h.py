@@ -48,17 +48,11 @@ _JS_NON_VALUE_WORDS = _JS_KEYWORDS_BEFORE_REGEX | {
 # Пунктуаторы, которые могут завершать выражение.
 _JS_VALUE_END_PUNCT = {')', ']', '++', '--'}
 
-# Пунктуаторы, которыми может начинаться новое выражение.
-_JS_EXPR_START_PUNCT = {
-    '(', '[', '+', '-', '*', '/', '%', '<', '>', '=', '!', '&', '|', '^',
-    '~', '?', ':', '++', '--',
-}
-
 # Пары "последний символ предыдущего токена + первый символ следующего",
 # которые при склейке образовали бы другой токен языка.
 _JS_DANGEROUS_PAIRS = {
     '++', '--', '//', '/*', '==', '!=', '<=', '>=', '&&', '||', '=>',
-    '+=', '-=', '/=', '<<', '>>', '<!',
+    '+=', '-=', '/=', '<<', '>>', '<!', '?.',
 }
 
 # Пунктуаторы, которые нужно читать максимально длинными.
@@ -82,10 +76,18 @@ def _js_needs_space(prev, nxt):
     return (a + b) in _JS_DANGEROUS_PAIRS
 
 
-def _js_is_value_end(token):
-    """Может ли токен завершать выражение (кандидат на конец оператора)."""
+def _js_is_value_end(token, is_regex=False):
+    """
+    Может ли токен завершать выражение (кандидат на конец оператора).
+
+    is_regex нужен потому, что литерал регулярного выражения начинается с '/'
+    и по первому символу неотличим от деления, но завершает выражение так же,
+    как строковый литерал.
+    """
     if not token:
         return False
+    if is_regex:
+        return True
     if token in _JS_VALUE_END_PUNCT:
         return True
     first = token[0]
@@ -96,15 +98,6 @@ def _js_is_value_end(token):
     if _is_word_char(first):
         return token not in _JS_NON_VALUE_WORDS
     return False
-
-
-def _js_is_expr_start(token):
-    """Может ли токен начинать новое выражение."""
-    if not token:
-        return False
-    if token in _JS_EXPR_START_PUNCT:
-        return True
-    return token[0] in '"\'`' or _is_word_char(token[0])
 
 
 # Токены, способные ПРОДОЛЖИТЬ выражение после значения. Если после перевода
@@ -136,7 +129,7 @@ _JS_RESTRICTED_WORDS = {'return', 'throw', 'break', 'continue'}
 
 
 def _js_asi_needed(prev, token, had_newline, prev_close_control,
-                   prev_close_do_body):
+                   prev_close_do_body, prev_is_regex=False):
     """
     Нужен ли явный ';', если между токенами в исходнике был перевод строки.
 
@@ -145,6 +138,7 @@ def _js_asi_needed(prev, token, had_newline, prev_close_control,
                           оператора, перевод строки семантики не меняет.
     prev_close_do_body  — prev является '}' , закрывающей тело do-цикла:
                           следующее 'while' продолжает тот же оператор.
+    prev_is_regex       — prev является литералом регулярного выражения.
     """
     if not had_newline or not prev or not token:
         return False
@@ -165,7 +159,7 @@ def _js_asi_needed(prev, token, had_newline, prev_close_control,
     # Тело if/for/while после закрывающей скобки заголовка.
     if prev_close_control:
         return False
-    return _js_is_value_end(prev)
+    return _js_is_value_end(prev, prev_is_regex)
 
 
 # --------------------------------------------------------------------------- #
@@ -222,7 +216,7 @@ def _read_regex(src, i):
 def tokenize_js(src):
     """
     Разбирает JS на значимые токены.
-    Возвращает список кортежей (token, был_перевод_строки_перед_ним).
+    Возвращает список кортежей (token, был_перевод_строки_перед_ним, is_regex).
     """
     tokens = []
     i = 0
@@ -254,14 +248,14 @@ def tokenize_js(src):
 
         if c in '"\'`':
             j = _read_string(src, i)
-            tokens.append((src[i:j], newline))
+            tokens.append((src[i:j], newline, False))
             prev_is_value, newline = True, False
             i = j
             continue
 
         if c == '/' and not prev_is_value:
             j = _read_regex(src, i)
-            tokens.append((src[i:j], newline))
+            tokens.append((src[i:j], newline, True))
             prev_is_value, newline = True, False
             i = j
             continue
@@ -276,7 +270,7 @@ def tokenize_js(src):
                 while j < n and (src[j].isalnum() or src[j] in '_$'):
                     j += 1
             word = src[i:j]
-            tokens.append((word, newline))
+            tokens.append((word, newline, False))
             prev_is_value = word not in _JS_KEYWORDS_BEFORE_REGEX
             newline = False
             i = j
@@ -284,13 +278,13 @@ def tokenize_js(src):
 
         for punct in _JS_PUNCTUATORS:
             if src.startswith(punct, i):
-                tokens.append((punct, newline))
+                tokens.append((punct, newline, False))
                 prev_is_value = punct in _JS_VALUE_END_PUNCT
                 newline = False
                 i += len(punct)
                 break
         else:
-            tokens.append((c, newline))
+            tokens.append((c, newline, False))
             prev_is_value = False
             newline = False
             i += 1
@@ -302,14 +296,16 @@ def minify_js(src):
     """Минификация JS: удаляет комментарии и все лишние пробелы."""
     out = []
     prev = ''
+    prev_is_regex = False
     paren_stack = []          # для '(' — является ли она заголовком if/for/...
     brace_stack = []          # для '{' — является ли она телом do-цикла
     prev_close_control = False
     prev_close_do_body = False
 
-    for token, had_newline in tokenize_js(src):
+    for token, had_newline, is_regex in tokenize_js(src):
         if prev and _js_asi_needed(prev, token, had_newline,
-                                   prev_close_control, prev_close_do_body):
+                                   prev_close_control, prev_close_do_body,
+                                   prev_is_regex):
             # Здесь в исходнике сработал бы ASI — вставляем явный ';'.
             out.append(';')
         elif prev and _js_needs_space(prev, token):
@@ -329,6 +325,7 @@ def minify_js(src):
         prev_close_control = close_control
         prev_close_do_body = close_do_body
         prev = token
+        prev_is_regex = is_regex
 
     return ''.join(out)
 
@@ -337,11 +334,18 @@ def minify_js(src):
 #  Минификация CSS
 # --------------------------------------------------------------------------- #
 
-_CSS_TRIM_AROUND = set('{};:,>~+')
+# Символы, пробелы вокруг которых в CSS не значимы.
+# '+' и '-' сюда не входят: в calc() они арифметические операторы и требуют
+# пробелов по обе стороны, а как комбинаторы соседних элементов работают и с
+# оставшимися (свёрнутыми в один) пробелами.
+_CSS_TRIM_AROUND = set('{};:,>~')
 
 
 def _split_css_strings(text):
-    """Разбивает текст на чередующиеся сегменты: строка, текст, строка..."""
+    """
+    Разбивает текст на чередующиеся сегменты.
+    Возвращает список пар (сегмент, является_ли_он_строкой).
+    """
     result = []
     i = 0
     n = len(text)
@@ -350,16 +354,16 @@ def _split_css_strings(text):
         c = text[i]
         if c in '"\'':
             if buf:
-                result.append(''.join(buf))
+                result.append((''.join(buf), False))
                 buf = []
             j = _read_string(text, i)
-            result.append(text[i:j])
+            result.append((text[i:j], True))
             i = j
             continue
         buf.append(c)
         i += 1
     if buf:
-        result.append(''.join(buf))
+        result.append((''.join(buf), False))
     return result
 
 
@@ -386,8 +390,8 @@ def minify_css(css):
     # 2. Сворачиваем пробельные группы и удаляем пробелы вокруг разделителей,
     #    не трогая содержимое строковых литералов.
     out = []
-    for chunk in _split_css_strings(''.join(parts)):
-        if chunk in '"\'':
+    for chunk, is_string in _split_css_strings(''.join(parts)):
+        if is_string:
             out.append(chunk)
             continue
         for c in chunk:
@@ -404,9 +408,6 @@ def minify_css(css):
                     out[-1] = out[-1][:-1]
                 out.append(c)
                 continue
-            # Если последний символ — пробел и он в списке — убираем.
-            if out and out[-1][-1] in _CSS_TRIM_AROUND:
-                pass  # оставим пробел как есть (безопасно)
             out.append(c)
 
     return ''.join(out)
@@ -449,18 +450,28 @@ def _read_attr_value(tag, i):
     return tag[i:j], j
 
 
+def _collapse_attr_ws(value):
+    """
+    Схлопывает пробельные группы внутри значения атрибута.
+
+    Prettier переносит длинные значения (например, многострочный style) на
+    несколько строк. Для браузера это допустимо, но в .h такой атрибут
+    разрывает литерал на несколько строк, поэтому переводы строк внутри
+    значения заменяются одним пробелом.
+    """
+    if len(value) >= 2 and value[0] in '"\'' and value[-1] == value[0]:
+        inner = re.sub(r'\s+', ' ', value[1:-1]).strip()
+        return value[0] + inner + value[-1]
+    return value
+
+
 def _normalize_attr_quotes(value):
     """
     Приводит кавычки значения атрибута к одинарным.
 
-    Прошивка ищет в странице литерал "<p id='label'>" (handleGetConfigPage в
-    shSRControl.cpp) и подставляет в него адрес JSON-эндпоинта. Если исходный
-    HTML отформатирован prettier'ом, атрибуты оказываются в двойных кавычках,
-    подстановка не срабатывает, и страница уходит за конфигом по пустому URL,
-    получая в ответ HTML вместо JSON.
-
-    Двойные кавычки оставляем, если внутри есть одинарные, иначе атрибут
-    рассыплется.
+    Двойные кавычки оставляем, если внутри есть одинарные: иначе атрибут
+    рассыплется. Такие значения — единственный источник пары ')"' в теле
+    страницы, из-за которой make_raw_string() вынужден брать разделитель.
     """
     if len(value) >= 2 and value[0] == '"' and value[-1] == '"' \
             and "'" not in value[1:-1]:
@@ -509,7 +520,8 @@ def normalize_tag(tag):
             while k < n and tag[k].isspace():
                 k += 1
             value, i = _read_attr_value(tag, k)
-            out.append(' ' + name + '=' + _normalize_attr_quotes(value))
+            out.append(' ' + name + '='
+                       + _normalize_attr_quotes(_collapse_attr_ws(value)))
         else:
             out.append(' ' + name)
 
@@ -524,9 +536,15 @@ def minify_html(html):
     n = len(html)
 
     def flush_text():
-        if text_buf:
-            parts.append(('text', re.sub(r'\s+', ' ', ''.join(text_buf))))
-            del text_buf[:]
+        if not text_buf:
+            return
+        text = re.sub(r'\s+', ' ', ''.join(text_buf))
+        del text_buf[:]
+        # Чисто пробельные узлы между тегами отбрасываем: на них ничего не
+        # опирается, а в raw string они только раздувают страницу. Значимый
+        # текст сохраняем как есть, чтобы не склеить соседние inline-элементы.
+        if text.strip():
+            parts.append(('text', text))
 
     while i < n:
         if html[i] != '<':
@@ -537,6 +555,15 @@ def minify_html(html):
         if html.startswith('<!--', i):
             j = html.find('-->', i)
             i = n if j < 0 else j + 3
+            continue
+
+        if html.startswith('<!', i):
+            # <!doctype ...> — узел-объявление, а не текст: иначе пробел после
+            # него оставался бы в результате.
+            j = _skip_tag(html, i)
+            flush_text()
+            parts.append(('raw', html[i:j]))
+            i = j
             continue
 
         m = re.match(r'<(/?)([a-zA-Z][\w:-]*)', html[i:])
@@ -573,14 +600,16 @@ def minify_html(html):
             out.append(value)
         elif kind == 'tag':
             out.append(value)
+        elif kind == 'raw':
+            out.append(value)
         elif kind == 'style':
             out.append('%s%s</style>' % (value[0], minify_css(value[1])))
         elif kind == 'script':
             out.append('%s%s</script>' % (value[0], minify_js(value[1])))
 
-    html = ''.join(out)
-    html = re.sub(r'>\s+<', '><', html)
-    return html.strip()
+    # Никаких пост-обработок готовой строки: регулярка вида >\s+< задела бы
+    # строковые литералы уже отминифицированных <style> и <script>.
+    return ''.join(out).strip()
 
 
 # --------------------------------------------------------------------------- #
@@ -590,14 +619,20 @@ def minify_html(html):
 def make_raw_string(body):
     """
     Оборачивает строку в C++ raw string literal.
-    Если содержимое содержит )" — используется пользовательский разделитель,
-    иначе код скомпилируется с ошибкой.
+
+    Литерал завершается последовательностью )разделитель", поэтому разделитель
+    безопасен, если такой последовательности в теле нет. Проверять вхождение
+    самого разделителя нельзя: текст вида "XXX.XXX.XXX.XXX" блокирует все
+    короткие разделители, хотя закрывающей пары в нём нет.
     """
-    delimiter = '' if ')"' not in body else 'HTML'
-    return 'R"%s(%s)%s"' % (delimiter, body, delimiter)
+    for d in ('', 'HTML', 'X', 'XX', 'XXX', 'RAW', 'PAGE'):
+        if ')%s"' % d not in body:
+            return 'R"%s(%s)%s"' % (d, body, d)
+    raise ValueError(
+        'raw string delimiter not found — body is too pathological')
 
 
-def html_to_h(html_path, h_path, variable_name, minify=True, check=True):
+def html_to_h(html_path, h_path, variable_name, minify=True):
     with open(html_path, 'r', encoding='utf-8') as f:
         html = f.read()
 
@@ -650,10 +685,6 @@ def main():
         '--no-minify', action='store_true',
         help='Не минифицировать HTML, только обернуть в raw string',
     )
-    parser.add_argument(
-        '--no-marker-check', action='store_true',
-        help='Не проверять наличие подстановочного маркера прошивки',
-    )
     args = parser.parse_args()
 
     html_to_h(
@@ -661,7 +692,6 @@ def main():
         args.output or os.path.splitext(args.html)[0] + '.h',
         args.name or default_var_name(args.html),
         minify=not args.no_minify,
-        check=not args.no_marker_check,
     )
     return 0
 
