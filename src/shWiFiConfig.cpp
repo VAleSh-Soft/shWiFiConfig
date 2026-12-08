@@ -436,15 +436,24 @@ static void handleWriteSetting()
     if (reconnect)
     {
       WFC_PRINTLN("");
-      WFC_PRINTLN(F("The module will be reconnected, wait.."));
+      WFC_PRINTLN(F("The module will be reconnected, wait..."));
       WFC_PRINTLN("");
-      String msg = F("<p align='center'>The module will be reconnected to <a href='http://") +
-                   staIP.toString() +
-                   F("'>http://") +
-                   staIP.toString() +
-                   F("</a>, wait...</p>");
+      String msg;
+      if (staticIP)
+      {
+        // при статическом IP строка о переподключении будет иметь ссылку на нужный IP
+        msg = F("<p align='center'>The module will be reconnected to <a href='");
+        String ip = "http://" + staIP.toString();
+        msg += ip;
+        ip = "'>" + ip;
+        msg += ip;
+        msg += F("</a>, wait...</p>");
+      }
+      else
+      {
+        msg = F("<p align='center'>The module will be reconnected, wait...");
+      }
       http_server->send(200, TEXT_HTML, msg);
-      delay(100);
       stop_wifi();
       start_wifi();
     }
