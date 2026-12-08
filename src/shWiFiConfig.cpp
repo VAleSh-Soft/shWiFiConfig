@@ -106,7 +106,6 @@ static void handleReadSetting();
 static void handleWriteSetting();
 static void handleGetApList();
 
-static void set_config();
 static void _begin(shWebServer *_server,
                    const String &_config_page = "/wifi_config");
 
@@ -132,9 +131,6 @@ static void set_sta_config(const IPAddress &ip,
                            const IPAddress &mask,
                            const IPAddress &dns1,
                            const IPAddress &dns2);
-static void set_ap_config(const IPAddress &ip,
-                          const IPAddress &gateway,
-                          const IPAddress &mask);
 static bool start_wifi();
 static void stop_wifi();
 static bool start_sta(const String &ssid,
@@ -296,11 +292,6 @@ static String make_auth_realm()
 
   cached_realm = String("shWiFiConfig ") + mac + "-" + String(hash, HEX);
   return cached_realm;
-}
-
-static void set_config()
-{
-  WiFi.mode(curMode);
 }
 
 static void _begin(shWebServer *_server, const String &_config_page)
@@ -881,13 +872,6 @@ static void set_sta_config(const IPAddress &ip,
   WiFi.config(ip, gateway, mask, _dns1, dns2);
 }
 
-static void set_ap_config(const IPAddress &ip,
-                          const IPAddress &gateway,
-                          const IPAddress &mask)
-{
-  WiFi.softAPConfig(ip, gateway, mask);
-}
-
 static bool start_wifi()
 {
   bool result = start_sta(staSsid, staPass);
@@ -992,7 +976,7 @@ static bool start_ap(const String &ssid,
 
   led.init(100, true);
   (combo_mode) ? set_cur_mode(WIFI_AP_STA) : set_cur_mode(WIFI_AP);
-  set_ap_config(apIP, apGateway, apMask);
+  WiFi.softAPConfig(apIP, apGateway, apMask);
   result = WiFi.softAP(ssid.c_str(), pass.c_str());
   if (result)
   {
@@ -1035,12 +1019,12 @@ static bool check_pass_length(const String &_pass)
 
 shWiFiConfig::shWiFiConfig()
 {
-  set_config();
+  WiFi.mode(curMode);
 }
 
 shWiFiConfig::shWiFiConfig(const String &adm_name, const String &adm_pass)
 {
-  set_config();
+  WiFi.mode(curMode);
   setAdminData(adm_name, adm_pass);
 }
 
@@ -1244,19 +1228,19 @@ int8_t shWiFiConfig::getLedPin() { return (ledPin); }
 
 void shWiFiConfig::setApConfig()
 {
-  set_ap_config(apIP, apGateway, apMask);
+  WiFi.softAPConfig(apIP, apGateway, apMask);
 }
 
 void shWiFiConfig::setApConfig(const IPAddress &ip)
 {
-  set_ap_config(ip, ip, (IPAddress(255, 255, 255, 0)));
+  WiFi.softAPConfig(ip, ip, (IPAddress(255, 255, 255, 0)));
 }
 
 void shWiFiConfig::setApConfig(const IPAddress &ip,
                                const IPAddress &gateway,
                                const IPAddress &mask)
 {
-  set_ap_config(ip, gateway, mask);
+  WiFi.softAPConfig(ip, gateway, mask);
 }
 
 void shWiFiConfig::setStaConfig()
