@@ -445,6 +445,7 @@ static void handleWriteSetting()
         msg = F("<p align='center'>The module will be reconnected, wait...");
       }
       http_server->send(200, TEXT_HTML, msg);
+      delay(100); // задержка, чтобы браузер успел отобразить сообщение о переподключении
       stop_wifi();
       start_wifi();
     }
