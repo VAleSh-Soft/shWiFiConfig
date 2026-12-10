@@ -234,6 +234,7 @@
         ><input type="radio" name="tab-btn" id="tab-btn-3" value="" /><label
           id="tab-label-3"
           for="tab-btn-3"
+          style="display: none;"
           >AP+STA</label
         ><input type="radio" name="tab-btn" id="tab-btn-4" value="" /><label
           id="tab-label-4"
@@ -708,8 +709,8 @@
             document.getElementById("mask").setAttribute("value", doc.mask);
             document.getElementById("dns1").setAttribute("value", doc.dns1);
             document.getElementById("dns2").setAttribute("value", doc.dns2);
-            if (doc.use_combo != 1) {
-              document.getElementById("tab-label-3").style.display = "none";
+            if (doc.use_combo == 1) {
+              document.getElementById("tab-label-3").style.display = "inline-block";
             }
             document.getElementById("combo").checked = doc.ap_sta == 1;
             document.getElementById("use_adm_pass").checked =
