@@ -100,7 +100,6 @@ protected:
 #endif
   shWebServer *http_server = NULL;
   FS *file_system = NULL;
-  const int CONFIG_SIZE = 1024;
   // ==== AP ======================================
   String apSsid = WC_DEFAULT_AP_SSID;
   String apPass = WC_DEFAULT_AP_PASSWORD;
@@ -122,7 +121,7 @@ protected:
   bool noSleep = false;
 
   bool check_ssid_length(const String &_ssid);
-  bool check_pass_length(const String &_pass);
+  bool check_pass_length(const String &_pass, bool _empty = false);
 
   bool find_ap(const String &ssid);
 
@@ -149,6 +148,9 @@ protected:
   bool load_from_file(DynamicJsonDocument &doc,
                       DeserializationError &error);
   bool save_config_to_file(DynamicJsonDocument &doc);
+
+  void set_ap_ssid(const String &ap_ssid);
+  void set_ap_pass(const String &ap_pass);
 
 public:
   shWiFiCommon() { WiFi.mode(curMode); }
@@ -190,11 +192,12 @@ public:
   bool getNoWiFiSleepMode();
 
   /**
-   * @brief установить имя точки доступа, создаваемой модулем
+   * @brief установить данные точки доступа, которую будет создавать модуль
    *
-   * @param ap_ssid новое имя (SSID)
+   * @param ssid имя точки доступа (SSID)
+   * @param pass пароль для подключения к точке доступа
    */
-  void setApSsid(const String &ap_ssid);
+  void setApSsidData(const String &ssid, const String &pass);
 
   /**
    * @brief получение текущего имени точки доступа, создаваемой модулем
@@ -204,13 +207,6 @@ public:
   String getApSsid();
 
   /**
-   * @brief установить пароль для подключения к точке доступа, создаваемой модулем
-   *
-   * @param ap_pass новый пароль
-   */
-  void setApPass(const String &ap_pass);
-
-  /**
    * @brief получение текущего пароль для подключения к точке доступа, создаваемой модулем
    *
    * @return String
@@ -218,19 +214,12 @@ public:
   String getApPass();
 
   /**
-   * @brief установить данные точки доступа, которую будет создавать модуль
+   * @brief установить данные WiFi-сети, к которой будет подключаться модуль
    *
-   * @param ssid имя точки доступа (SSID)
-   * @param pass пароль для подключения к точке доступа
+   * @param ssid имя сети (SSID)
+   * @param pass пароль для подключения к сети
    */
-  void setApSsidData(const String &ssid, const String &pass);
-
-  /**
-   * @brief установки имени WiFi-сети (SSID) для подключения
-   *
-   * @param sta_ssid SSID
-   */
-  void setStaSsid(const String &sta_ssid);
+  void setStaSsidData(const String &ssid, const String &pass);
 
   /**
    * @brief получение имени сохраненной WiFi-сети (SSID)
@@ -240,26 +229,11 @@ public:
   String getStaSsid();
 
   /**
-   * @brief установка пароля для подключения к заданной WiFi-сети
-   *
-   * @param sta_pass пароль
-   */
-  void setStaPass(const String &sta_pass);
-
-  /**
    * @brief получение пароля для подлкючения к сохраенной WiFi-сети
    *
    * @return String
    */
   String getStaPass();
-
-  /**
-   * @brief установить данные WiFi-сети, к которой будет подключаться модуль
-   *
-   * @param ssid имя сети (SSID)
-   * @param pass пароль для подключения к сети
-   */
-  void setStaSsidData(const String &ssid, const String &pass);
 
   /**
    * @brief установить имя файла для сохранения настроек
@@ -346,49 +320,25 @@ void shWiFiCommon::setNoWiFiSleepMode(bool _flag)
 
 bool shWiFiCommon::getNoWiFiSleepMode() { return noSleep; }
 
-void shWiFiCommon::setApSsid(const String &ap_ssid)
-{
-  if (check_ssid_length(ap_ssid))
-  {
-    apSsid = ap_ssid;
-  }
-  else
-  {
-    apSsid = WC_DEFAULT_AP_SSID;
-  }
-}
-
 String shWiFiCommon::getApSsid() { return (apSsid); }
-
-void shWiFiCommon::setApPass(const String &ap_pass)
-{
-  if (check_pass_length(ap_pass) || ap_pass.length() == 0)
-  {
-    apPass = ap_pass;
-  }
-}
 
 String shWiFiCommon::getApPass() { return (apPass); }
 
 void shWiFiCommon::setApSsidData(const String &ssid, const String &pass)
 {
-  setApSsid(ssid);
-  setApPass(pass);
+  set_ap_ssid(ssid);
+  set_ap_pass(pass);
 }
-
-void shWiFiCommon::setStaSsid(const String &sta_ssid) { staSsid = sta_ssid; }
-
-String shWiFiCommon::getStaSsid() { return (staSsid); }
-
-void shWiFiCommon::setStaPass(const String &sta_pass) { staPass = sta_pass; }
-
-String shWiFiCommon::getStaPass() { return (staPass); }
 
 void shWiFiCommon::setStaSsidData(const String &ssid, const String &pass)
 {
   staSsid = ssid;
   staPass = pass;
 }
+
+String shWiFiCommon::getStaSsid() { return (staSsid); }
+
+String shWiFiCommon::getStaPass() { return (staPass); }
 
 void shWiFiCommon::setConfigFileName(const String &file_name) { fileName = file_name; }
 
@@ -428,9 +378,9 @@ bool shWiFiCommon::check_ssid_length(const String &_ssid)
   return (result);
 }
 
-bool shWiFiCommon::check_pass_length(const String &_pass)
+bool shWiFiCommon::check_pass_length(const String &_pass, bool _empty)
 {
-  bool result = _pass.length() >= 8 && _pass.length() <= 63;
+  bool result = (_empty || _pass.length() >= 8) && _pass.length() <= 63;
   if (!result)
   {
     WFC_PRINTLN(F("Incorrect password length (8-63 characters)"));
@@ -473,6 +423,8 @@ bool shWiFiCommon::find_ap(const String &ssid)
 
 bool shWiFiCommon::start_wifi()
 {
+  badPassword = false;
+
   bool result = start_sta(staSsid, staPass);
   if (!result)
   {
@@ -677,27 +629,19 @@ String shWiFiCommon::get_ap_list()
 {
   int n = WiFi.scanNetworks();
 
+  const uint16_t CONFIG_SIZE = 1024;
+  DynamicJsonDocument doc(CONFIG_SIZE);
+
   // проверка от дурака - чтобы при плотной сети не превысить
   // размер выделенной под список памяти
-  uint16_t count = 10; // 10 символов - это количество служебных символов в json-строке списка - {"aps":[]}
-
-  DynamicJsonDocument doc(1024);
-
   if (n > 0)
   {
-    for (uint8_t i = 0; i < n; ++i)
+    for (int i = 0; i < n; ++i)
     {
-      // увеличиваем счетчик на длину SSID очередной точки
-      // плюс три символа на кавычки и запятую
-      count += WiFi.SSID(i).length() + 3;
-      // если счетчик не превысил два килобайта, добавляем новую запись
-      if (count <= 2048)
+      doc["aps"][i] = WiFi.SSID(i);
+      if (doc.overflowed())
       {
-        doc["aps"][i] = WiFi.SSID(i);
-      }
-      else
-      {
-        // если счетчик превысил два килобайта, завершаем заполнение списка
+        doc["aps"].remove(i); // откатить неудавшуюся вставку
         WFC_PRINTLN(F("The SSID list is too long; not all entries fit"));
         break;
       }
@@ -775,4 +719,14 @@ bool shWiFiCommon::save_config_to_file(DynamicJsonDocument &doc)
   configFile.close();
 
   return result;
+}
+
+void shWiFiCommon::set_ap_ssid(const String &ap_ssid)
+{
+  apSsid = (check_ssid_length(ap_ssid)) ? ap_ssid : WC_DEFAULT_AP_SSID;
+}
+
+void shWiFiCommon::set_ap_pass(const String &ap_pass)
+{
+  apPass = (check_pass_length(ap_pass)) ? ap_pass : "";
 }

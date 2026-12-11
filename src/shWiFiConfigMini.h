@@ -120,7 +120,7 @@ void shWiFiConfigMini::handleWriteSetting()
 
   if (!check_serialisation_data(doc, json))
   {
-    http_server->send(400, TEXT_PLAIN, F("<p align='center'>Save error, try again...</p>"));
+    http_server->send(400, FPSTR(TEXT_PLAIN), F("<p align='center'>Save error, try again...</p>"));
     return;
   }
 
@@ -133,14 +133,6 @@ void shWiFiConfigMini::handleWriteSetting()
   {
     reconnect = (!doc[ap_ssid_str].isNull() && apSsid != doc[ap_ssid_str].as<String>()) ||
                 (!doc[ap_pass_str].isNull() && apPass != doc[ap_pass_str].as<String>());
-    if (!reconnect)
-    {
-      IPAddress ip;
-      reconnect = (ip.fromString(doc[ap_ip_str].as<String>()) &&
-                   ((uint32_t)ip != (uint32_t)apIP)) ||
-                  (ip.fromString(doc[ap_mask_str].as<String>()) &&
-                   ((uint32_t)ip != (uint32_t)apMask));
-    }
   }
 
   readJsonSetting(doc);
@@ -154,14 +146,14 @@ void shWiFiConfigMini::handleWriteSetting()
     WFC_PRINTLN("");
     WFC_PRINTLN(msg);
     WFC_PRINTLN("");
-    http_server->send(200, TEXT_HTML, ("<p align='center'>" + msg + "</p>"));
+    http_server->send(200, FPSTR(TEXT_HTML), ("<p align='center'>" + msg + "</p>"));
     delay(100); // задержка, чтобы браузер успел отобразить сообщение о переподключении
     stop_wifi();
     start_wifi();
   }
   else
   {
-    http_server->send(200, TEXT_HTML, F("<p align='center'>Save settings...</p>"));
+    http_server->send(200, FPSTR(TEXT_HTML), F("<p align='center'>Save settings...</p>"));
   }
 }
 
@@ -202,7 +194,7 @@ bool shWiFiConfigMini::load_config()
 
   if (!result)
   {
-    save_config();
+    result = save_config();
   }
   else
   {
@@ -233,8 +225,7 @@ void shWiFiConfigMini::readJsonSetting(DynamicJsonDocument &doc)
   readStringSetting(doc, ap_ssid_str, apSsid, 1, 32, false);
   readStringSetting(doc, ap_pass_str, apPass, 0, 63, true);
   readStringSetting(doc, pass_str, staPass, 0, 63, true);
-  // для staSsid ограничение не ставится - так же, как в setStaSsid()
-  readStringSetting(doc, ssid_str, staSsid, 0, 255, true);
+  readStringSetting(doc, ssid_str, staSsid, 0, 32, true);
 
   readIpSetting(doc, ap_ip_str, apIP);
   readIpSetting(doc, ap_gateway_str, apGateway);
