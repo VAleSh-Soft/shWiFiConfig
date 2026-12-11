@@ -147,7 +147,7 @@ bool getNoWiFiSleepMode();
 
 получение текущего режима работы WiFi-модуля
 ```
-WiFiMode_t getCurMode();
+WiFiMode_t getWiFiMode();
 ```
 возможные значения:
 - `WIFI_OFF` - WiFi выключен

@@ -182,12 +182,12 @@ IPAddress getStaDns2();
 установка данных для подключения к точке доступа
 ```
 void setApSsidData(const String &ssid, const String &pass);
-void setApSsid(const String &ap_ssid);
-void setApPass(const String &ap_pass);
+void setApSsid(const String &ssid);
+void setApPass(const String &pass);
 ```
 здесь:
-- `ssid`, `ap_ssid` - имя точки доступа
-- `pass`, `ap_pass` - пароль для подключения к точке доступа
+- `ssid` - имя точки доступа
+- `pass` - пароль для подключения к точке доступа
 
 ***Важно!!!***
 *- длина SSID не должна быть нулевой и превышать 32 символа; если размер SSID не соответствует ограничениям, то будет использовано имя точки доступа по умолчанию **SH_WIFI_AP***
@@ -218,14 +218,14 @@ void setApConfig(const IPAddress &ip,
                  const IPAddress &gateway,
                  const IPAddress &mask);
 
-void setApIP(const IPAddress &ap_ip);
-void setApGateway(const IPAddress &ap_gateway);
-void setApMask(const IPAddress &ap_mask);
+void setApIP(const IPAddress &ip);
+void setApGateway(const IPAddress &gateway);
+void setApMask(const IPAddress &mask);
 ```
 здесь:
-- `ip`, `ap_ip` - IP-адрес точки доступа
-- `gateway`, `ap_gateway` - адрес шлюза
-- `mask`, `ap_mask` - маска подсети точки доступа
+- `ip` - IP-адрес точки доступа
+- `gateway` - адрес шлюза
+- `mask` - маска подсети точки доступа
 
 <hr>
 
@@ -318,7 +318,7 @@ bool getNoWiFiSleepMode();
 
 получение текущего режима работы WiFi-модуля
 ```
-WiFiMode_t getCurMode();
+WiFiMode_t getWiFiMode();
 ```
 возможные значения:
 - `WIFI_OFF` - WiFi выключен

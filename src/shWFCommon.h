@@ -254,7 +254,7 @@ public:
    *
    * @return WiFiMode_t
    */
-  WiFiMode_t getCurMode();
+  WiFiMode_t getWiFiMode();
 
   /**
    * @brief подключение модуля к WiFi-сети
@@ -344,7 +344,7 @@ void shWiFiCommon::setConfigFileName(const String &file_name) { fileName = file_
 
 String shWiFiCommon::getConfigFileName() { return (fileName); }
 
-WiFiMode_t shWiFiCommon::getCurMode() { return (curMode); }
+WiFiMode_t shWiFiCommon::getWiFiMode() { return (curMode); }
 
 bool shWiFiCommon::startWiFi()
 {

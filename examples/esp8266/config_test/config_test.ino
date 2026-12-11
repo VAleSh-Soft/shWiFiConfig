@@ -115,7 +115,7 @@ void setup()
   // регистрируем стартовую страницу модуля со ссылками на страницу конфигурации
   // и тестовую страницу, защищенную паролем
   HTTP.on("/", HTTP_GET, []()
-          { HTTP.send(200, "text/html", "<p align='center'  style='font-size: large;'><a href='/wifi_config'>WiFi configuration page</a></p><p align='center'  style='font-size: large;margin-top: 50px;'><a href='/test'>Password-protected page</a></p>"); });
+          { HTTP.send(200, "text/html", "<p align='center'  style='font-size: large;'><a href='" + config_page + "'>WiFi configuration page</a></p><p align='center'  style='font-size: large;margin-top: 50px;'><a href='/test'>Password-protected page</a></p>"); });
   // тестовая страница для демонстрации парольной защиты
   HTTP.on("/test", HTTP_GET, []()
           { if (!wifi_config.isAuthenticated()) return;

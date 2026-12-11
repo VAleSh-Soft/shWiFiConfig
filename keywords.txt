@@ -43,7 +43,7 @@ setApSsidData	KEYWORD2
 setAdminData	KEYWORD2
 getCheckTimer	KEYWORD2
 getLogOnState	KEYWORD2
-getCurMode	KEYWORD2
+getWiFiMode	KEYWORD2
 getApSsid	KEYWORD2
 getApPass	KEYWORD2
 getApIP	KEYWORD2
