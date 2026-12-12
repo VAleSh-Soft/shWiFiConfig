@@ -1,8 +1,7 @@
 #pragma once
 
-#include <Arduino.h>
-#include <Ticker.h>
 #include "shWFCommon.h"
+#include <Ticker.h>
 #include "_eeprom.h"
 #include "_crypt.h"
 #include "extras/c_page.h"
@@ -685,12 +684,6 @@ public:
 protected:
   bool use_eeprom = false;
 
-  // ==== STA =====================================
-  IPAddress staIP{192, 168, 0, 50};
-  IPAddress staGateway{192, 168, 0, 1};
-  IPAddress staMask{255, 255, 255, 0};
-  IPAddress staDns1{192, 168, 0, 1};
-  IPAddress staDns2{(uint32_t)0};
   // ==== AP + STA ================================
   bool ap_sta_mode = false;
   bool useComboMode = false;
@@ -704,6 +697,8 @@ protected:
 
   uint8_t eepromStartIndex = WC_DEFAULT_EEPROM_START_INDEX;
 
+  String cached_realm;
+
   void beginImpl(const String &_config_page);
 
   void handleGetConfigPage();
@@ -713,11 +708,35 @@ protected:
 
   bool save_config();
   bool load_config();
+  bool load_from_eeprom(DynamicJsonDocument &doc,
+                        DeserializationError &error);
+
+  bool readStringSetting(const DynamicJsonDocument &doc,
+                         const char *key,
+                         String &target,
+                         uint8_t secret_idx,
+                         bool encrypted,
+                         uint16_t min_len,
+                         uint16_t max_len,
+                         bool allow_empty);
+  bool readIpSetting(const DynamicJsonDocument &doc,
+                     const char *key,
+                     IPAddress &target);
+  bool readBoolSetting(const DynamicJsonDocument &doc,
+                       const char *key,
+                       bool &target);
 
   void readJsonSetting(DynamicJsonDocument &doc,
                        bool toReWrite = false);
   void writeSettingInJson(DynamicJsonDocument &doc,
                           bool to_crypt = false);
+
+  bool check_access();
+  void deny_access();
+  String make_auth_realm();
+
+  void led_init() override { led.init(); }
+  void led_init(uint32_t interval, bool force) override { led.init(interval, force); }
 };
 
 // ==== protected ====================================
@@ -747,7 +766,7 @@ void shWiFiConfig::beginImpl(const String &_config_page)
 
 void shWiFiConfig::handleGetConfigPage()
 {
-  if (!check_credentials())
+  if (!check_access())
   {
     // BASIC_AUTH_MODE (0): сервер отвечает 401 с заголовком WWW-Authenticate,
     // браузер показывает окно ввода и далее сам подставляет данные в запросы
@@ -760,7 +779,7 @@ void shWiFiConfig::handleGetConfigPage()
 
 void shWiFiConfig::handleReadSetting()
 {
-  if (!check_credentials())
+  if (!check_access())
   {
     return deny_access();
   }
@@ -779,7 +798,7 @@ void shWiFiConfig::handleReadSetting()
 
 void shWiFiConfig::handleWriteSetting()
 {
-  if (!check_credentials())
+  if (!check_access())
   {
     return deny_access();
   }
@@ -794,7 +813,7 @@ void shWiFiConfig::handleWriteSetting()
 
   if (!check_serialisation_data(doc, json))
   {
-    http_server->send(400, TEXT_PLAIN, F("<p align='center'>Save error, try again...</p>"));
+    http_server->send(400, FPSTR(TEXT_PLAIN), F("<p align='center'>Save error, try again...</p>"));
     return;
   }
 
@@ -865,21 +884,21 @@ void shWiFiConfig::handleWriteSetting()
     {
       msg = F("<p align='center'>The module will be reconnected, wait...");
     }
-    http_server->send(200, TEXT_HTML, msg);
+    http_server->send(200, FPSTR(TEXT_HTML), msg);
     delay(100); // задержка, чтобы браузер успел отобразить сообщение о переподключении
     stop_wifi();
     start_wifi();
   }
   else
   {
-    http_server->send(200, TEXT_HTML, F("<p align='center'>Save settings...</p>"));
+    http_server->send(200, FPSTR(TEXT_HTML), F("<p align='center'>Save settings...</p>"));
   }
-  led.setUseLed(ledOn);
+  led.setUseLed(ledOn, curMode);
 }
 
 void shWiFiConfig::handleGetApList()
 {
-  if (!check_credentials())
+  if (!check_access())
   {
     return deny_access();
   }
@@ -892,7 +911,7 @@ bool shWiFiConfig::save_config()
   DynamicJsonDocument doc(WFC_CONFIG_SIZE);
 
   // задать данные для сохранения
-  writeSettingInJson(doc);
+  writeSettingInJson(doc, crypt_data.getCryptState());
 
   bool result = save_config_to_file(doc);
 
@@ -915,7 +934,8 @@ bool shWiFiConfig::load_config()
   DynamicJsonDocument doc(WFC_CONFIG_SIZE);
   DeserializationError error;
 
-  result = load_from_file(doc, error);
+  result = (use_eeprom) ? load_from_eeprom(doc, error)
+                        : load_from_file(doc, error);
 
   if (!result)
   {
@@ -932,7 +952,7 @@ bool shWiFiConfig::load_config()
     }
     else
     {
-      readJsonSetting(doc);
+      readJsonSetting(doc, true);
     }
     result = !error;
 
@@ -945,23 +965,104 @@ bool shWiFiConfig::load_config()
   return (result);
 }
 
-static void readJsonSetting(DynamicJsonDocument &doc,
-                            bool toReWrite)
+bool shWiFiConfig::load_from_eeprom(DynamicJsonDocument &doc,
+                                    DeserializationError &error)
+{
+  WFC_PRINTLN(F("Load WiFi settings from EEPROM"));
+
+  // EEPROM-чтение на esp8266 работает через flash и не кормит soft WDT
+  WFC_FlashWdtGuard wdt_guard;
+
+  uint16_t len = get_json_size(eepromStartIndex);
+  if (len > WFC_CONFIG_SIZE || len == 0)
+  {
+    WFC_PRINTLN(F("WiFi config not found, default config used"));
+    return (false);
+  }
+
+  char *str = read_string_from_eeprom(eepromStartIndex);
+  if (str == NULL)
+  {
+    WFC_PRINTLN(F("Failed to allocate memory for WiFi config, default config used"));
+    return (false);
+  }
+  error = deserializeJson(doc, str);
+  free(str);
+  return (!error);
+}
+
+bool shWiFiConfig::readStringSetting(const DynamicJsonDocument &doc,
+                                     const char *key,
+                                     String &target,
+                                     uint8_t secret_idx,
+                                     bool encrypted,
+                                     uint16_t min_len,
+                                     uint16_t max_len,
+                                     bool allow_empty)
+{
+  if (doc[key].isNull())
+  {
+    return (false);
+  }
+
+  String s = doc[key].as<String>();
+  if (encrypted)
+  {
+    s = crypt_data.encode(s, secret_idx);
+  }
+
+  // контроль длин: запрос может прийти мимо Web-интерфейса, где валидация
+  // не выполняется; невалидное значение отбрасывается, переменная сохраняет
+  // прежнее значение
+  bool valid = (s.length() == 0 && allow_empty) ||
+               (s.length() >= min_len && s.length() <= max_len);
+  if (!valid)
+  {
+    WFC_PRINT(F("Invalid value length: "));
+    WFC_PRINTLN(key);
+    return (false);
+  }
+
+  target = s;
+  return (true);
+}
+
+bool shWiFiConfig::readIpSetting(const DynamicJsonDocument &doc,
+                                 const char *key,
+                                 IPAddress &target)
+{
+  if (doc[key].isNull())
+  {
+    return (false);
+  }
+
+  IPAddress ip;
+  if (!ip.fromString(doc[key].as<String>()))
+  {
+    return (false);
+  }
+
+  target = ip;
+  return (true);
+}
+
+bool shWiFiConfig::readBoolSetting(const DynamicJsonDocument &doc,
+                                   const char *key,
+                                   bool &target)
+{
+  if (doc[key].isNull())
+  {
+    return (false);
+  }
+
+  target = doc[key].as<bool>();
+  return (true);
+}
+
+void shWiFiConfig::readJsonSetting(DynamicJsonDocument &doc,
+                                   bool toReWrite)
 {
   bool crpt = false;
-
-  // указатели на имена параметров, чтобы не копировать 20 строк при каждом вызове
-  const String *_str[] = {&ap_ssid_str, &ap_pass_str, &pass_str, &a_name_str,
-                          &a_pass_str, &ssid_str, &ap_ip_str, &ap_gateway_str,
-                          &ap_mask_str, &ip_str, &gateway_str, &mask_str, &dns1_str, &dns2_str,
-                          &static_ip_str, &ap_sta_mode_str, &use_adm_pass_str,
-                          &led_on_off_str, &crypt_on_off_str, &switch_to_softap_str};
-
-  String *str_val[] = {&apSsid, &apPass, &staPass, &admName, &admPass, &staSsid};
-
-  IPAddress *ip_val[] = {&apIP, &apGateway, &apMask, &staIP, &staGateway, &staMask, &staDns1, &staDns2};
-
-  bool *bool_val[] = {&staticIP, &ap_sta_mode, &useAdmPass, &ledOn, &crpt, &switchToSoftApFlag};
 
   if (!doc[check_interval_str].isNull())
   {
@@ -972,99 +1073,55 @@ static void readJsonSetting(DynamicJsonDocument &doc,
     }
   }
 
-  for (uint8_t i = 14; i < 20; i++)
-  {
-    if (!doc[*_str[i]].isNull())
-    {
-      *bool_val[i - 14] = doc[*_str[i]].as<bool>();
-    }
-  }
+  readBoolSetting(doc, static_ip_str, staticIP);
+  readBoolSetting(doc, ap_sta_mode_str, ap_sta_mode);
+  readBoolSetting(doc, use_adm_pass_str, useAdmPass);
+  readBoolSetting(doc, led_on_off_str, ledOn);
+  readBoolSetting(doc, crypt_on_off_str, crpt);
+  readBoolSetting(doc, switch_to_softap_str, switchToSoftApFlag);
 
-  led.setUseLed(ledOn);
+  staMode = (useComboMode && ap_sta_mode) ? WIFI_AP_STA : WIFI_STA;
 
-  for (uint8_t i = 0; i < 6; i++)
-  {
-    // если такой параметр нашелся, загружаем его, иначе у переменной остается значение по умолчанию
-    if (!doc[*_str[i]].isNull())
-    {
-      String s = doc[*_str[i]].as<String>();
-      if (crpt && i != 5)
-      {
-        s = crypt_data.encode(s, i);
-      }
+  led.setUseLed(ledOn, curMode);
 
-      // контроль длин: запрос может прийти мимо Web-интерфейса, где валидация
-      // не выполняется; невалидное значение отбрасывается, переменная сохраняет
-      // прежнее значение. Иначе, например, пустое или слишком длинное имя точки
-      // доступа приводит к тому, что softAP() не создаёт сеть и доступ к
-      // настройкам теряется. Для staSsid (i == 5) ограничение не ставится -
-      // так же, как в setStaSsid()
-      bool valid = true;
-      switch (i)
-      {
-      case 0:
-        valid = s.length() > 0 && s.length() <= 32;
-        break;
-      case 1:
-        valid = s.length() == 0 || s.length() <= 63;
-        break;
-      case 2:
-        valid = s.length() == 0 || s.length() <= 63;
-        break;
-      case 3:
-        valid = s.length() >= 5 && s.length() <= 16;
-        break;
-      case 4:
-        valid = s.length() >= 8 && s.length() <= 63;
-        break;
-      default:
-        break;
-      }
-
-      if (valid)
-      {
-        *str_val[i] = s;
-      }
-      else
-      {
-        WFC_PRINT(F("Invalid value length: "));
-        WFC_PRINTLN(*_str[i]);
-      }
-    }
-  }
+  readStringSetting(doc, ap_ssid_str, apSsid, 0, crpt, 1, 16, false);
+  readStringSetting(doc, ap_pass_str, apPass, 1, crpt, 0, 63, true);
+  readStringSetting(doc, ssid_str, staSsid, 0, false, 1, 32, false);
+  readStringSetting(doc, pass_str, staPass, 2, crpt, 0, 63, true);
+  readStringSetting(doc, a_name_str, admName, 3, crpt, 5, 16, false);
+  readStringSetting(doc, a_pass_str, admPass, 4, crpt, 8, 63, false);
 
   // имя и пароль администратора могли измениться - область авторизации нужно пересчитать
   cached_realm = "";
 
-  for (uint8_t i = 6; i < 14; i++)
-  {
-    // если такой параметр нашелся, загружаем его, иначе у переменной остается значение по умолчанию
-    if (!doc[*_str[i]].isNull())
-    {
-      IPAddress ip;
-      if (ip.fromString(doc[*_str[i]].as<String>()))
-      {
-        *ip_val[i - 6] = ip;
-      }
-    }
-  }
+  readIpSetting(doc, ap_ip_str, apIP);
+  readIpSetting(doc, ap_gateway_str, apGateway);
+  readIpSetting(doc, ap_mask_str, apMask);
+  readIpSetting(doc, ip_str, staIP);
+  readIpSetting(doc, gateway_str, staGateway);
+  readIpSetting(doc, mask_str, staMask);
+  readIpSetting(doc, dns1_str, staDns1);
+  readIpSetting(doc, dns2_str, staDns2);
 
   // если флаг шифрования в прочитанных настройках не совпадает с установленным, то перезаписать настройки
   if (crpt != crypt_data.getCryptState() && toReWrite)
   {
+    setCryptState(crpt);
     save_config();
   }
 }
 
-static void writeSettingInJson(DynamicJsonDocument &doc, bool to_crypt)
+void shWiFiConfig::writeSettingInJson(DynamicJsonDocument &doc, bool to_crypt)
 {
   doc[ap_ssid_str] = (to_crypt) ? crypt_data.encode(apSsid, 0) : apSsid;
   doc[ap_pass_str] = (to_crypt) ? crypt_data.encode(apPass, 1) : apPass;
+  doc[ssid_str] = staSsid;
+  doc[pass_str] = (to_crypt) ? crypt_data.encode(staPass, 2) : staPass;
+  doc[a_name_str] = (to_crypt) ? crypt_data.encode(admName, 3) : admName;
+  doc[a_pass_str] = (to_crypt) ? crypt_data.encode(admPass, 4) : admPass;
   doc[ap_ip_str] = apIP.toString();
   doc[ap_gateway_str] = apGateway.toString();
   doc[ap_mask_str] = apMask.toString();
-  doc[ssid_str] = staSsid;
-  doc[pass_str] = (to_crypt) ? crypt_data.encode(staPass, 2) : staPass;
   doc[static_ip_str] = (uint8_t)staticIP;
   doc[ip_str] = staIP.toString();
   doc[gateway_str] = staGateway.toString();
@@ -1073,12 +1130,74 @@ static void writeSettingInJson(DynamicJsonDocument &doc, bool to_crypt)
   doc[dns2_str] = staDns2.toString();
   doc[ap_sta_mode_str] = (uint8_t)ap_sta_mode;
   doc[use_adm_pass_str] = (uint8_t)useAdmPass;
-  doc[a_name_str] = (to_crypt) ? crypt_data.encode(admName, 3) : admName;
-  doc[a_pass_str] = (to_crypt) ? crypt_data.encode(admPass, 4) : admPass;
   doc[led_on_off_str] = (uint8_t)ledOn;
   doc[crypt_on_off_str] = (uint8_t)crypt_data.getCryptState();
   doc[check_interval_str] = checkInterval / 1000;
   doc[switch_to_softap_str] = (uint8_t)switchToSoftApFlag;
+}
+
+// проверка права доступа к Web-интерфейсу модуля;
+// доступ открыт, если парольный доступ отключен или имя/пароль администратора не заданы
+bool shWiFiConfig::check_access()
+{
+  if (!useAdmPass || admName == "" || admPass == "")
+  {
+    return true;
+  }
+
+  return http_server->authenticate(admName.c_str(), admPass.c_str());
+}
+
+// отказ в доступе для запросов Web-интерфейса; в отличие от страницы настроек,
+// эти запросы не должны вызывать окно ввода пароля - сервер отвечает 403 без
+// заголовка WWW-Authenticate. Окно ввода запрашивает только страница настроек,
+// после чего браузер сам подставляет полученные данные в остальные запросы того
+// же realm (используется базовая аутентификация - см. requestAuthentication())
+// При смене пароля realm меняется, и браузер может подставлять старый пароль.
+// Чтобы браузер смог запросить новый пароль, при ошибке аутентификации мы
+// отвечаем 401 с WWW-Authenticate, и браузер показывает окно ввода.
+void shWiFiConfig::deny_access()
+{
+  WFC_PRINTLN(F("Access denied"));
+  http_server->requestAuthentication(BASIC_AUTH,
+                                     make_auth_realm().c_str(),
+                                     String(FPSTR(AUTH_FAIL_MSG)));
+}
+
+// Уникальное имя защищённой области (realm) базовой HTTP-аутентификации.
+// Браузер запоминает введённые имя и пароль для пары "адрес сервера + realm",
+// поэтому realm не должен меняться без причины (иначе окно ввода пароля будет
+// появляться при каждом обращении). Значение собирается из MAC-адреса модуля и
+// от имени, и от пароля администратора, поэтому:
+// - при перезагрузке модуля с прежними настройками realm остаётся тем же и
+//   браузер подставляет сохранённые данные без повторного запроса;
+// - при смене имени или пароля realm меняется, и браузер отбрасывает старые
+//   сохранённые данные, поэтому не подставляет неверный пароль (иначе он
+//   получал бы 401 и показывал пустую страницу вместо окна ввода пароля).
+String shWiFiConfig::make_auth_realm()
+{
+  if (cached_realm != "")
+  {
+    return cached_realm;
+  }
+
+  uint32_t hash = 2166136261UL;
+
+  String credentials = admName + ":" + admPass;
+  for (uint16_t i = 0; i < credentials.length(); i++)
+  {
+    hash = (hash ^ (uint8_t)credentials[i]) * 16777619UL;
+  }
+
+  String mac = WiFi.macAddress();
+  mac.replace(":", "");
+  if (mac.length() > 6)
+  {
+    mac = mac.substring(mac.length() - 6);
+  }
+
+  cached_realm = String("shWiFiConfig ") + mac + "-" + String(hash, HEX);
+  return cached_realm;
 }
 
 // === public ========================================
@@ -1097,11 +1216,6 @@ shWiFiConfig::shWiFiConfig(const String &adm_name, const String &adm_pass)
 void shWiFiConfig::checkStaConnection()
 {
   check_sta_connection();
-  if (curMode == WIFI_AP)
-  {
-    // вернуть блинк светодиода по умолчанию для точки доступа ))
-    led.init(500);
-  }
 }
 
 void shWiFiConfig::eepromInit(uint16_t _add_eeprom_size)
@@ -1234,7 +1348,7 @@ void shWiFiConfig::setUseLed(bool _use, int8_t _pin)
   led.setPin(_pin);
   if (!useLed)
   {
-    led.setUseLed(useLed);
+    led.setUseLed(useLed, curMode);
     setLedOnMode(false);
   }
 }
@@ -1242,7 +1356,7 @@ void shWiFiConfig::setUseLed(bool _use, int8_t _pin)
 void shWiFiConfig::setLedOnMode(bool mode_on)
 {
   ledOn = mode_on;
-  led.setUseLed(mode_on);
+  led.setUseLed(mode_on, curMode);
 }
 
 void shWiFiConfig::setLedPwmLevels(int16_t _max, int16_t _min)
@@ -1361,7 +1475,7 @@ bool shWiFiConfig::getSwitchToSoftApMode()
 
 bool shWiFiConfig::isAuthenticated()
 {
-  if (check_credentials())
+  if (check_access())
   {
     return true;
   }

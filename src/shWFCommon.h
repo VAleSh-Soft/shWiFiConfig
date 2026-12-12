@@ -107,9 +107,14 @@ protected:
   IPAddress apGateway{192, 168, 4, 1};
   IPAddress apMask{255, 255, 255, 0};
   // ==== STA =====================================
-  bool staticIP = false;
   String staSsid = "";
   String staPass = "";
+  bool staticIP = false;
+  IPAddress staIP{192, 168, 0, 50};
+  IPAddress staGateway{192, 168, 0, 1};
+  IPAddress staMask{255, 255, 255, 0};
+  IPAddress staDns1{192, 168, 0, 1};
+  IPAddress staDns2{(uint32_t)0};
   // ==== Other ===================================
   bool badPassword = false;
   WiFiMode_t curMode = WIFI_OFF;
@@ -151,6 +156,15 @@ protected:
 
   void set_ap_ssid(const String &ap_ssid);
   void set_ap_pass(const String &ap_pass);
+
+  void set_sta_config(const IPAddress &ip,
+                      const IPAddress &gateway,
+                      const IPAddress &mask,
+                      const IPAddress &dns1,
+                      const IPAddress &dns2);
+
+  virtual void led_init();
+  virtual void led_init(uint32_t interval, bool force);
 
 public:
   shWiFiCommon() { WiFi.mode(curMode); }
@@ -394,6 +408,7 @@ bool shWiFiCommon::find_ap(const String &ssid)
 
   if (ssid != "")
   {
+    led_init(100ul, true);
     WFC_PRINT(F("Searche for access point "));
     WFC_PRINTLN(ssid);
     int8_t n = WiFi.scanNetworks();
@@ -454,7 +469,6 @@ bool shWiFiCommon::start_sta(const String &ssid,
 {
   bool result = false;
 
-  // TODO: режим выставлять заранее
   set_cur_mode(staMode);
   if ((uint8_t)curMode > (uint8_t)WIFI_STA)
   {
@@ -463,10 +477,15 @@ bool shWiFiCommon::start_sta(const String &ssid,
 
   if (!search_ssid || find_ap(ssid))
   {
-    if (!staticIP) // TODO: данные по статическому IP тоже задавать заранее
+    if (staticIP)
+    {
+      set_sta_config(staIP, staGateway, staMask, staDns1, staDns2);
+    }
+    else
     {
       WiFi.config((uint32_t)0, (uint32_t)0, (uint32_t)0);
     }
+    led_init(100ul, true);
     WFC_PRINT(F("Connecting to WiFi network "));
     WFC_PRINTLN(ssid);
     (noSleep) ? WiFi.setSleep(WIFI_PS_NONE) : WiFi.setSleep(WIFI_PS_MIN_MODEM);
@@ -484,6 +503,7 @@ bool shWiFiCommon::start_sta(const String &ssid,
 #endif
 
       badPassword = false;
+      led_init();
     }
     else
     {
@@ -516,6 +536,7 @@ bool shWiFiCommon::start_ap(const String &ssid,
   WFC_PRINT(F("Create WiFi access point "));
   WFC_PRINTLN(ssid);
 
+  led_init(100ul, true);
   (combo_mode) ? set_cur_mode(WIFI_AP_STA) : set_cur_mode(WIFI_AP);
   WiFi.softAPConfig(apIP, apGateway, apMask);
   result = WiFi.softAP(ssid.c_str(), pass.c_str());
@@ -525,6 +546,7 @@ bool shWiFiCommon::start_ap(const String &ssid,
     WFC_PRINTLN(WiFi.softAPSSID());
     WFC_PRINT(F("Access point IP: "));
     WFC_PRINTLN(WiFi.softAPIP());
+    led_init(500ul, false);
   }
   else
   {
@@ -587,6 +609,10 @@ void shWiFiCommon::check_sta_connection()
       {
         start_ap(apSsid, apPass);
       }
+    }
+    else
+    {
+      led_init(500ul, false);
     }
   }
 }
@@ -729,4 +755,22 @@ void shWiFiCommon::set_ap_ssid(const String &ap_ssid)
 void shWiFiCommon::set_ap_pass(const String &ap_pass)
 {
   apPass = (check_pass_length(ap_pass)) ? ap_pass : "";
+}
+
+void shWiFiCommon::set_sta_config(const IPAddress &ip,
+                                  const IPAddress &gateway,
+                                  const IPAddress &mask,
+                                  const IPAddress &dns1,
+                                  const IPAddress &dns2)
+{
+  IPAddress _dns1 = ((uint32_t)dns1 == (uint32_t)0) ? gateway : dns1;
+  WiFi.config(ip, gateway, mask, _dns1, dns2);
+}
+
+void shWiFiCommon::led_init() {}
+
+void shWiFiCommon::led_init(uint32_t interval, bool force)
+{
+  (void)interval;
+  (void)force;
 }

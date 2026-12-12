@@ -226,19 +226,12 @@ void shWiFiConfigMini::readJsonSetting(DynamicJsonDocument &doc)
   readStringSetting(doc, ap_pass_str, apPass, 0, 63, true);
   readStringSetting(doc, pass_str, staPass, 0, 63, true);
   readStringSetting(doc, ssid_str, staSsid, 0, 32, true);
-
-  readIpSetting(doc, ap_ip_str, apIP);
-  readIpSetting(doc, ap_gateway_str, apGateway);
-  readIpSetting(doc, ap_mask_str, apMask);
 }
 
 void shWiFiConfigMini::writeSettingInJson(DynamicJsonDocument &doc)
 {
   doc[ap_ssid_str] = apSsid;
   doc[ap_pass_str] = apPass;
-  doc[ap_ip_str] = apIP.toString();
-  doc[ap_gateway_str] = apGateway.toString();
-  doc[ap_mask_str] = apMask.toString();
   doc[ssid_str] = staSsid;
   doc[pass_str] = staPass;
 }
