@@ -55,7 +55,7 @@ private:
 // не найден. без счетчика первый деструктор вернул бы watchdog в строй раньше
 // времени. функция со static-переменной даёт один экземпляр на всю программу,
 // даже если заголовок включён в несколько единиц трансляции
-inline int8_t &wdt_depth()
+inline int8_t &wfc_wdt_depth()
 {
   static int8_t depth = 0;
   return depth;
@@ -67,7 +67,7 @@ public:
   WFC_FlashWdtGuard()
   {
 #if defined(ARDUINO_ARCH_ESP8266)
-    if (wdt_depth()++ == 0)
+    if (wfc_wdt_depth()++ == 0)
     {
       ESP.wdtDisable();
     }
@@ -77,7 +77,7 @@ public:
   ~WFC_FlashWdtGuard()
   {
 #if defined(ARDUINO_ARCH_ESP8266)
-    if (--wdt_depth() == 0)
+    if (--wfc_wdt_depth() == 0)
     {
       ESP.wdtFeed();
       ESP.wdtEnable((uint32_t)0);
