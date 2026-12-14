@@ -11,7 +11,7 @@
 // операции. это безопасно: чтение/запись файла конфигурации заведомо
 // короче 6 секунд, после которых срабатывает неотключаемый hard WDT.
 
-static inline void feed_watchdog()
+static inline void wfc_feed_watchdog()
 {
 #if defined(ARDUINO_ARCH_ESP8266)
   ESP.wdtFeed();
@@ -40,7 +40,7 @@ public:
     if (pending >= chunk)
     {
       pending = 0;
-      feed_watchdog();
+      wfc_feed_watchdog();
     }
     return written;
   }

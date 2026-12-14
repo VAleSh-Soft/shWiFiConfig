@@ -2,9 +2,9 @@
 
 #include <EEPROM.h>
 
-uint16_t wfc_eeprom_size = 1026;
+inline uint16_t wfc_eeprom_size = 1026;
 
-void start_eeprom(uint16_t size)
+inline void start_eeprom(uint16_t size)
 {
   EEPROM.end();
 
@@ -17,7 +17,7 @@ void start_eeprom(uint16_t size)
   EEPROM.begin(wfc_eeprom_size);
 }
 
-uint16_t get_json_size(uint16_t address)
+inline uint16_t get_json_size(uint16_t address)
 {
   uint16_t result;
   EEPROM.get(address, result);
@@ -25,7 +25,7 @@ uint16_t get_json_size(uint16_t address)
   return (result);
 }
 
-void write_string_to_eeprom(char *data, uint16_t address)
+inline void write_string_to_eeprom(char *data, uint16_t address)
 {
   uint16_t len = strlen(data);
   EEPROM.put(address, len); // сохраняем размер строки - первые два байта
@@ -38,7 +38,7 @@ void write_string_to_eeprom(char *data, uint16_t address)
   EEPROM.commit();
 }
 
-char *read_string_from_eeprom(uint16_t address)
+inline char *read_string_from_eeprom(uint16_t address)
 {
   uint16_t len = get_json_size(address); // считываем размер строки
   if (len >= wfc_eeprom_size - 2)

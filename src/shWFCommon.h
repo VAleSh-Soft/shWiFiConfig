@@ -56,9 +56,12 @@ typedef ESP8266WebServer shWebServer;
 
 static const int WFC_CONFIG_SIZE = 1024;
 
-static const char TEXT_PLAIN[] PROGMEM = "text/plain";
-static const char TEXT_HTML[] PROGMEM = "text/html";
-static const char TEXT_JSON[] PROGMEM = "text/json";
+static const char WFC_TEXT_PLAIN[] PROGMEM = "text/plain";
+static const char WFC_TEXT_HTML[] PROGMEM = "text/html";
+static const char WFC_TEXT_JSON[] PROGMEM = "text/json";
+static const char WFC_GET_CONFIG[] PROGMEM = "/wifi_getconfig";
+static const char WFC_SET_CONFIG[] PROGMEM = "/wifi_setconfig";
+static const char WFC_GET_AP_LIST[] PROGMEM = "/wifi_getaplist";
 
 // ==== имена JSON-параметров ========================
 static const char ap_ssid_str[] = "ap_ssid";
@@ -271,6 +274,22 @@ public:
   WiFiMode_t getWiFiMode();
 
   /**
+   * @brief подключение к WiFi-сети, сохраненной в настройках
+   *
+   * @return true
+   * @return false
+   */
+  bool startSTA();
+
+  /**
+   * @brief запуск подключения в режиме точки доступа с именем точки доступа и паролем, сохраненными в настройках
+   *
+   * @return true
+   * @return false
+   */
+  bool startSoftAP();
+
+  /**
    * @brief подключение модуля к WiFi-сети
    *
    * @return true
@@ -359,6 +378,16 @@ void shWiFiCommon::setConfigFileName(const String &file_name) { fileName = file_
 String shWiFiCommon::getConfigFileName() { return (fileName); }
 
 WiFiMode_t shWiFiCommon::getWiFiMode() { return (curMode); }
+
+bool shWiFiCommon::startSTA()
+{
+  return (start_sta(staSsid, staPass));
+}
+
+bool shWiFiCommon::startSoftAP()
+{
+  return (start_ap(apSsid, apPass));
+}
 
 bool shWiFiCommon::startWiFi()
 {
@@ -630,7 +659,7 @@ bool shWiFiCommon::check_http_data(String &_data)
 {
   if (http_server->hasArg("plain") == false)
   {
-    http_server->send(400, TEXT_PLAIN, F("<p align='center'>Save error, try again...</p>"));
+    http_server->send(400, FPSTR(WFC_TEXT_PLAIN), F("<p align='center'>Save error, try again...</p>"));
     WFC_PRINTLN(F("Failed to save configuration data, data not found"));
     return false;
   }

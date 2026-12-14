@@ -36,7 +36,7 @@
 
 создание объекта
 ```
-shWiFiConfig wifi_config;
+shWiFiConfigMini wifi_config;
 ```
 
 <hr>
@@ -193,13 +193,7 @@ bool findSavedAp();
 ```
 // с параметрами, сохраненными в настройках
 bool startSTA();
-
-// с заданными параметрами
-bool startSTA(const String &ssid, const String &pass);
 ```
-здесь:
-- `ssid` - имя сети (SSID)
-- `pass` - пароль для подключения к сети
 
 <hr>
 
@@ -207,13 +201,7 @@ bool startSTA(const String &ssid, const String &pass);
 ```
 // с параметрами, сохраненными в настройках
 bool startSoftAP();
-
-// с заданными параметрами
-bool startSoftAP(const String &ssid, const String &pass);
 ```
-здесь:
-- `ssid` - имя точки доступа
-- `pass` - пароль для подключения к точке доступа
 
 ### Сохранение параметров
 
@@ -285,7 +273,7 @@ bool getLogOnState();
 
 ***Примечание:** отключение вывода отладочной информации через `setLogOnState(false)` не отменяет генерацию кода для нее - весь код вывода остается в прошивке и только пропускается при выполнении. Если возможность вывода отладки вам не нужна совсем, используйте флаг `SH_LOG_OFF` - он полностью исключает код вывода из прошивки, экономя flash и RAM.*
 ```
-#define SG_LOG_OFF
+#define SH_LOG_OFF
 #include <shWiFiConfig.h>
 ```
 

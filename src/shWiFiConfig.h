@@ -25,10 +25,12 @@ private:
   int16_t max_pwm = 250;
   int16_t min_pwm = 0;
   int16_t pwr_value = max_pwm;
-
   void writeLed(int16_t _value);
 #if defined(ARDUINO_ARCH_ESP32)
+  bool led_attached = false;
   void setPwmData();
+#else
+  bool led_attached = true; // на ESP8266 analogWrite не требует предварительной привязки пина
 #endif
 public:
   LedState();
@@ -43,13 +45,18 @@ public:
   void setLevelsForPWM(int16_t _max, int16_t _min);
 };
 
-static LedState led;
+inline LedState led;
 
-static void changeLedState() { led.analogCheck(); }
-static void changeLedState1() { led.digitalCheck(); }
+inline void changeLedState() { led.analogCheck(); }
+inline void changeLedState1() { led.digitalCheck(); }
 
 void LedState::writeLed(int16_t _value)
 {
+  if (!led_attached || pin < 0)
+  {
+    return;
+  }
+
 #if defined(ARDUINO_ARCH_ESP32) && ESP_ARDUINO_VERSION_MAJOR < 3
   ledcWrite(0, _value);
 #else
@@ -60,12 +67,21 @@ void LedState::writeLed(int16_t _value)
 #if defined(ARDUINO_ARCH_ESP32)
 void LedState::setPwmData()
 {
+  if (pin < 0)
+  {
+    led_attached = false;
+    return;
+  }
+  else if (!led_attached)
+  {
 #if ESP_ARDUINO_VERSION_MAJOR < 3
-  ledcSetup(0, 1000, 10);
-  ledcAttachPin(pin, 0);
+    ledcSetup(0, 1000, 10);
+    ledcAttachPin(pin, 0);
+    led_attached = true;
 #else
-  ledcAttach(pin, 1000, 10);
+    led_attached = ledcAttach(pin, 1000, 10);
 #endif
+  }
 }
 #endif
 
@@ -73,60 +89,71 @@ LedState::LedState() {}
 
 void LedState::setPin(int8_t _pin)
 {
+#if defined(ARDUINO_ARCH_ESP32)
+  if (_pin != pin)
+  {
+    led_attached = false; // новый пин нужно привязать к LEDC заново
+  }
+#endif
   pin = _pin;
   if (pin >= 0)
   {
     pinMode(pin, OUTPUT);
+#if defined(ARDUINO_ARCH_ESP32)
+    setPwmData();
+#endif
   }
 }
 
 void LedState::init(uint32_t interval, bool force)
 {
   blink.detach();
-  if (!use_led)
+  if (pin < 0)
+  {
+    return;
+  }
+#if defined(ARDUINO_ARCH_ESP32)
+  setPwmData();
+#endif
+  if (use_led || force)
+  {
+    toUp = false;
+    writeLed(1023);
+    blink.attach_ms(interval, changeLedState1);
+  }
+  else
   {
     stopLed();
-  }
-  if (pin >= 0)
-  {
-#if defined(ARDUINO_ARCH_ESP32)
-    setPwmData();
-#endif
-    toUp = false;
-    writeLed(max_pwm);
-    if (use_led || force)
-    {
-      blink.attach_ms(interval, changeLedState1);
-    }
   }
 }
 
 void LedState::init()
 {
   blink.detach();
-  if (!use_led)
+  if (pin < 0)
+  {
+    return;
+  }
+#if defined(ARDUINO_ARCH_ESP32)
+  setPwmData();
+#endif
+  if (use_led)
+  {
+    pwr_value = max_pwm;
+    toUp = false;
+    writeLed(max_pwm);
+    blink.attach_ms(10, changeLedState);
+  }
+  else
   {
     stopLed();
-  }
-  if (pin >= 0)
-  {
-    if (use_led)
-    {
-      pwr_value = max_pwm;
-      toUp = false;
-#if defined(ARDUINO_ARCH_ESP32)
-      setPwmData();
-#endif
-      blink.attach_ms(10, changeLedState);
-      writeLed(max_pwm);
-    }
   }
 }
 
 void LedState::stopLed()
 {
   blink.detach();
-  if (pin >= 0)
+  if (pin >= 0 && led_attached)
   {
 #if defined(ARDUINO_ARCH_ESP32) && ESP_ARDUINO_VERSION_MAJOR < 3
     ledcWrite(0, 1023);
@@ -157,7 +184,7 @@ void LedState::digitalCheck()
 {
   if (pin >= 0)
   {
-    pwr_value = (toUp) ? min_pwm : max_pwm;
+    pwr_value = (toUp) ? min_pwm : 1023;
     toUp = !toUp;
     writeLed(pwr_value);
   }
@@ -180,6 +207,9 @@ void LedState::analogCheck()
 void LedState::setUseLed(bool _use, WiFiMode_t _cur_mode)
 {
   use_led = _use;
+#if defined(ARDUINO_ARCH_ESP32)
+  setPwmData();
+#endif
   (use_led) ? startLed(_cur_mode) : stopLed();
 }
 
@@ -600,14 +630,6 @@ public:
   bool saveConfig();
 
   /**
-   * @brief запуск подключения в режиме точки доступа с именем точки доступа и паролем, сохраненными в настройках
-   *
-   * @return true
-   * @return false
-   */
-  bool startSoftAP();
-
-  /**
    * @brief запуск подключения в режиме точки доступа
    *
    * @param ssid имя точки доступа
@@ -616,14 +638,6 @@ public:
    * @return false
    */
   bool startSoftAP(const String &ssid, const String &pass);
-
-  /**
-   * @brief подключение к WiFi-сети, сохраненной в настройках
-   *
-   * @return true
-   * @return false
-   */
-  bool startSTA();
 
   /**
    * @brief подключение к WiFi-сети
@@ -681,8 +695,13 @@ public:
    */
   bool isAuthenticated();
 
+  using shWiFiCommon::startSoftAP;
+  using shWiFiCommon::startSTA;
+
 protected:
   bool use_eeprom = false;
+
+  shCrypt crypt_data;
 
   // ==== AP + STA ================================
   bool ap_sta_mode = false;
@@ -710,6 +729,7 @@ protected:
   bool load_config();
   bool load_from_eeprom(DynamicJsonDocument &doc,
                         DeserializationError &error);
+  bool save_config_to_eeprom(DynamicJsonDocument &doc);
 
   bool readStringSetting(const DynamicJsonDocument &doc,
                          const char *key,
@@ -751,13 +771,13 @@ void shWiFiConfig::beginImpl(const String &_config_page)
     http_server->on(_config_page, HTTP_GET, [this]()
                     { handleGetConfigPage(); });
     // заполнение полей страницы настройки WiFi
-    http_server->on("/wifi_getconfig", HTTP_GET, [this]()
+    http_server->on(FPSTR(WFC_GET_CONFIG), HTTP_GET, [this]()
                     { handleReadSetting(); });
     // сохранение настроек
-    http_server->on("/wifi_setconfig", HTTP_POST, [this]()
+    http_server->on(FPSTR(WFC_SET_CONFIG), HTTP_POST, [this]()
                     { handleWriteSetting(); });
     // получение списка доступных точек доступа
-    http_server->on("/wifi_getaplist", HTTP_GET, [this]()
+    http_server->on(FPSTR(WFC_GET_AP_LIST), HTTP_GET, [this]()
                     { handleGetApList(); });
   }
 
@@ -774,7 +794,7 @@ void shWiFiConfig::handleGetConfigPage()
                                               make_auth_realm().c_str(),
                                               String(FPSTR(AUTH_FAIL_MSG)));
   }
-  http_server->send_P(200, TEXT_HTML, CONFIG_PAGE);
+  http_server->send_P(200, WFC_TEXT_HTML, WFC_CONFIG_PAGE);
 }
 
 void shWiFiConfig::handleReadSetting()
@@ -793,7 +813,7 @@ void shWiFiConfig::handleReadSetting()
   String json = "";
   serializeJson(doc, json);
 
-  http_server->send(200, FPSTR(TEXT_JSON), json);
+  http_server->send(200, FPSTR(WFC_TEXT_JSON), json);
 }
 
 void shWiFiConfig::handleWriteSetting()
@@ -813,7 +833,7 @@ void shWiFiConfig::handleWriteSetting()
 
   if (!check_serialisation_data(doc, json))
   {
-    http_server->send(400, FPSTR(TEXT_PLAIN), F("<p align='center'>Save error, try again...</p>"));
+    http_server->send(400, FPSTR(WFC_TEXT_PLAIN), F("<p align='center'>Save error, try again...</p>"));
     return;
   }
 
@@ -859,6 +879,9 @@ void shWiFiConfig::handleWriteSetting()
     reconnect = !doc[ap_sta_mode_str].isNull() &&
                 ap_sta_mode != (bool)doc[ap_sta_mode_str].as<uint8_t>();
   }
+
+  // при получении данных из формы флаг шифрования не использовать
+  doc[crypt_on_off_str] = (uint8_t)false;
   readJsonSetting(doc);
   save_config();
 
@@ -884,14 +907,14 @@ void shWiFiConfig::handleWriteSetting()
     {
       msg = F("<p align='center'>The module will be reconnected, wait...");
     }
-    http_server->send(200, FPSTR(TEXT_HTML), msg);
+    http_server->send(200, FPSTR(WFC_TEXT_HTML), msg);
     delay(100); // задержка, чтобы браузер успел отобразить сообщение о переподключении
     stop_wifi();
     start_wifi();
   }
   else
   {
-    http_server->send(200, FPSTR(TEXT_HTML), F("<p align='center'>Save settings...</p>"));
+    http_server->send(200, FPSTR(WFC_TEXT_HTML), F("<p align='center'>Save settings...</p>"));
   }
   led.setUseLed(ledOn, curMode);
 }
@@ -903,7 +926,7 @@ void shWiFiConfig::handleGetApList()
     return deny_access();
   }
 
-  http_server->send(200, FPSTR(TEXT_JSON), get_ap_list());
+  http_server->send(200, FPSTR(WFC_TEXT_JSON), get_ap_list());
 }
 
 bool shWiFiConfig::save_config()
@@ -913,7 +936,8 @@ bool shWiFiConfig::save_config()
   // задать данные для сохранения
   writeSettingInJson(doc, crypt_data.getCryptState());
 
-  bool result = save_config_to_file(doc);
+  bool result = (use_eeprom) ? save_config_to_eeprom(doc)
+                             : save_config_to_file(doc);
 
   if (result)
   {
@@ -989,6 +1013,27 @@ bool shWiFiConfig::load_from_eeprom(DynamicJsonDocument &doc,
   error = deserializeJson(doc, str);
   free(str);
   return (!error);
+}
+
+bool shWiFiConfig::save_config_to_eeprom(DynamicJsonDocument &doc)
+{
+  WFC_PRINTLN(F("Save WiFi settings to EEPROM"));
+
+  // EEPROM.commit() на esp8266/esp32 работает с flash и не кормит soft WDT
+  WFC_FlashWdtGuard wdt_guard;
+
+  bool result = false;
+  uint16_t size = measureJson(doc) + 1; // вычисляем размер JSON-строки плюс нулевой символ
+
+  char *str = (char *)calloc(size, sizeof(char));
+  if (str)
+  {
+    result = serializeJson(doc, str, size);
+    write_string_to_eeprom(str, eepromStartIndex);
+    free(str);
+  }
+
+  return (result);
 }
 
 bool shWiFiConfig::readStringSetting(const DynamicJsonDocument &doc,
@@ -1084,9 +1129,9 @@ void shWiFiConfig::readJsonSetting(DynamicJsonDocument &doc,
 
   led.setUseLed(ledOn, curMode);
 
-  readStringSetting(doc, ap_ssid_str, apSsid, 0, crpt, 1, 16, false);
+  readStringSetting(doc, ap_ssid_str, apSsid, 0, crpt, 1, 32, false);
   readStringSetting(doc, ap_pass_str, apPass, 1, crpt, 0, 63, true);
-  readStringSetting(doc, ssid_str, staSsid, 0, false, 1, 32, false);
+  readStringSetting(doc, ssid_str, staSsid, 0, false, 0, 32, true);
   readStringSetting(doc, pass_str, staPass, 2, crpt, 0, 63, true);
   readStringSetting(doc, a_name_str, admName, 3, crpt, 5, 16, false);
   readStringSetting(doc, a_pass_str, admPass, 4, crpt, 8, 63, false);
@@ -1148,13 +1193,6 @@ bool shWiFiConfig::check_access()
   return http_server->authenticate(admName.c_str(), admPass.c_str());
 }
 
-// отказ в доступе для запросов Web-интерфейса; в отличие от страницы настроек,
-// эти запросы не должны вызывать окно ввода пароля - сервер отвечает 403 без
-// заголовка WWW-Authenticate. Окно ввода запрашивает только страница настроек,
-// после чего браузер сам подставляет полученные данные в остальные запросы того
-// же realm (используется базовая аутентификация - см. requestAuthentication())
-// При смене пароля realm меняется, и браузер может подставлять старый пароль.
-// Чтобы браузер смог запросить новый пароль, при ошибке аутентификации мы
 // отвечаем 401 с WWW-Authenticate, и браузер показывает окно ввода.
 void shWiFiConfig::deny_access()
 {
@@ -1244,19 +1282,9 @@ bool shWiFiConfig::saveConfig()
   return (save_config());
 }
 
-bool shWiFiConfig::startSoftAP()
-{
-  return (start_ap(apSsid, apPass));
-}
-
 bool shWiFiConfig::startSoftAP(const String &ssid, const String &pass)
 {
   return (start_ap(ssid, pass));
-}
-
-bool shWiFiConfig::startSTA()
-{
-  return (start_sta(staSsid, staPass));
 }
 
 bool shWiFiConfig::startSTA(const String &ssid, const String &pass)
@@ -1335,9 +1363,17 @@ void shWiFiConfig::setStaDns2(const IPAddress &dns2) { staDns2 = dns2; }
 
 void shWiFiConfig::setStaticIpMode(bool static_ip) { staticIP = static_ip; }
 
-void shWiFiConfig::setApStaMode(bool mode_on) { ap_sta_mode = mode_on; }
+void shWiFiConfig::setApStaMode(bool mode_on)
+{
+  ap_sta_mode = mode_on;
+  staMode = (useComboMode && ap_sta_mode) ? WIFI_AP_STA : WIFI_STA;
+}
 
-void shWiFiConfig::setUseComboMode(bool mode_on) { useComboMode = mode_on; }
+void shWiFiConfig::setUseComboMode(bool mode_on)
+{
+  useComboMode = mode_on;
+  staMode = (useComboMode && ap_sta_mode) ? WIFI_AP_STA : WIFI_STA;
+}
 
 void shWiFiConfig::setUseAdminPass(bool pass_on) { useAdmPass = pass_on; }
 

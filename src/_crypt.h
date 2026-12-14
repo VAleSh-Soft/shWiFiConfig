@@ -97,5 +97,3 @@ String shCrypt::encode(String data, uint8_t key_index)
 }
 
 // ===================================================
-
-shCrypt crypt_data;

@@ -62,7 +62,6 @@ protected:
   bool readIpSetting(const DynamicJsonDocument &doc,
                      const char *key,
                      IPAddress &target);
-
 };
 
 // ==== protected ====================================
@@ -77,13 +76,13 @@ void shWiFiConfigMini::beginImpl(const String &_config_page)
     http_server->on(_config_page, HTTP_GET, [this]()
                     { handleGetConfigPage(); });
     // заполнение полей страницы настройки WiFi
-    http_server->on("/wifi_getconfig", HTTP_GET, [this]()
+    http_server->on(FPSTR(WFC_GET_CONFIG), HTTP_GET, [this]()
                     { handleReadSetting(); });
     // сохранение настроек
-    http_server->on("/wifi_setconfig", HTTP_POST, [this]()
+    http_server->on(FPSTR(WFC_SET_CONFIG), HTTP_POST, [this]()
                     { handleWriteSetting(); });
     // получение списка доступных точек доступа
-    http_server->on("/wifi_getaplist", HTTP_GET, [this]()
+    http_server->on(FPSTR(WFC_GET_AP_LIST), HTTP_GET, [this]()
                     { handleGetApList(); });
   }
 
@@ -92,7 +91,7 @@ void shWiFiConfigMini::beginImpl(const String &_config_page)
 
 void shWiFiConfigMini::handleGetConfigPage()
 {
-  http_server->send_P(200, TEXT_HTML, MINI_CONFIG_PAGE);
+  http_server->send_P(200, WFC_TEXT_HTML, WFC_MINI_CONFIG_PAGE);
 }
 
 void shWiFiConfigMini::handleReadSetting()
@@ -105,7 +104,7 @@ void shWiFiConfigMini::handleReadSetting()
   String json = "";
   serializeJson(doc, json);
 
-  http_server->send(200, FPSTR(TEXT_JSON), json);
+  http_server->send(200, FPSTR(WFC_TEXT_JSON), json);
 }
 
 void shWiFiConfigMini::handleWriteSetting()
@@ -120,7 +119,7 @@ void shWiFiConfigMini::handleWriteSetting()
 
   if (!check_serialisation_data(doc, json))
   {
-    http_server->send(400, FPSTR(TEXT_PLAIN), F("<p align='center'>Save error, try again...</p>"));
+    http_server->send(400, FPSTR(WFC_TEXT_PLAIN), F("<p align='center'>Save error, try again...</p>"));
     return;
   }
 
@@ -146,20 +145,20 @@ void shWiFiConfigMini::handleWriteSetting()
     WFC_PRINTLN("");
     WFC_PRINTLN(msg);
     WFC_PRINTLN("");
-    http_server->send(200, FPSTR(TEXT_HTML), ("<p align='center'>" + msg + "</p>"));
+    http_server->send(200, FPSTR(WFC_TEXT_HTML), ("<p align='center'>" + msg + "</p>"));
     delay(100); // задержка, чтобы браузер успел отобразить сообщение о переподключении
     stop_wifi();
     start_wifi();
   }
   else
   {
-    http_server->send(200, FPSTR(TEXT_HTML), F("<p align='center'>Save settings...</p>"));
+    http_server->send(200, FPSTR(WFC_TEXT_HTML), F("<p align='center'>Save settings...</p>"));
   }
 }
 
 void shWiFiConfigMini::handleGetApList()
 {
-  http_server->send(200, FPSTR(TEXT_JSON), get_ap_list());
+  http_server->send(200, FPSTR(WFC_TEXT_JSON), get_ap_list());
 }
 
 bool shWiFiConfigMini::save_config()
