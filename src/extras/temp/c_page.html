@@ -234,7 +234,7 @@
         ><input type="radio" name="tab-btn" id="tab-btn-3" value="" /><label
           id="tab-label-3"
           for="tab-btn-3"
-          style="display: none;"
+          style="display: none"
           >AP+STA</label
         ><input type="radio" name="tab-btn" id="tab-btn-4" value="" /><label
           id="tab-label-4"
@@ -423,6 +423,33 @@
             <span>Использовать индикаторный светодиод</span>
             <input type="checkbox" name="led_on" id="led_on" />
           </label>
+          <label class="field" id="led_lvls_lab" style="display: none">
+            <span>Яркость светодиода, от..до</span>
+            <input
+              type="number"
+              name="led_lvls_min"
+              id="led_lvls_min"
+              min="0"
+              max="1023"
+            />
+            <input
+              type="number"
+              name="led_lvls_max"
+              id="led_lvls_max"
+              min="0"
+              max="1023"
+            />
+          </label>
+          <label class="field" id="led_step_lab" style="display: none">
+            <span>Шаг изменения яркости, 1 .. 10</span>
+            <input
+              type="number"
+              name="led_step"
+              id="led_step"
+              min="1"
+              max="10"
+            />
+          </label>
           <label class="field" id="c_intvl_lab">
             <span>Интервал проверки соединения, секунд</span>
             <input
@@ -517,6 +544,23 @@
       function validate_form() {
         if (document.getElementById("c_intvl").value > 600)
           document.getElementById("c_intvl").value = 600;
+        var lmin = parseInt(document.getElementById("led_lvls_min").value);
+        var lmax = parseInt(document.getElementById("led_lvls_max").value);
+        var lstep = parseInt(document.getElementById("led_step").value);
+        if (isNaN(lmin) || lmin < 0) lmin = 0;
+        if (isNaN(lmax) || lmax < 0) lmax = 1023;
+        if (isNaN(lstep) || lstep < 1) lstep = 2;
+        if (lmin > 1023) lmin = 1023;
+        if (lmax > 1023) lmax = 1023;
+        if (lmin > lmax) {
+          var tmp = lmin;
+          lmin = lmax;
+          lmax = tmp;
+        }
+        if (lstep > 10) lstep = 10;
+        document.getElementById("led_lvls_min").value = lmin;
+        document.getElementById("led_lvls_max").value = lmax;
+        document.getElementById("led_step").value = lstep;
         var res =
           checkSsidValue("ap_ssid", false) &&
           checkPassValue("ap_pass", true) &&
@@ -573,8 +617,12 @@
       function showAdmPassData() {
         showDiv("use_adm_pass", "adm_pass", true);
       }
-      function showDiv(id1, id2, btnEnbl) {
-        var x = document.getElementById(id1).checked ? "block" : "none";
+      function showLedsData() {
+        showDiv("led_on", "led_lvls_lab", true, "flex");
+        showDiv("led_on", "led_step_lab", true, "flex");
+      }
+      function showDiv(id1, id2, btnEnbl, _style = "block") {
+        var x = document.getElementById(id1).checked ? _style : "none";
         document.getElementById(id2).style.display = x;
         if (btnEnbl) {
           enableBtnSave();
@@ -602,6 +650,9 @@
             a_name: document.getElementById("a_name").value,
             a_pass: document.getElementById("a_pass").value,
             led_on: document.getElementById("led_on").checked,
+            l_max: document.getElementById("led_lvls_max").value,
+            l_min: document.getElementById("led_lvls_min").value,
+            l_step: document.getElementById("led_step").value,
             c_intvl: document.getElementById("c_intvl").value,
             sw_to_sap: document.getElementById("sw_to_sap").checked,
           };
@@ -710,7 +761,8 @@
             document.getElementById("dns1").setAttribute("value", doc.dns1);
             document.getElementById("dns2").setAttribute("value", doc.dns2);
             if (doc.use_combo == 1) {
-              document.getElementById("tab-label-3").style.display = "inline-block";
+              document.getElementById("tab-label-3").style.display =
+                "inline-block";
             }
             document.getElementById("combo").checked = doc.ap_sta == 1;
             document.getElementById("use_adm_pass").checked =
@@ -721,10 +773,17 @@
             document
               .getElementById("c_intvl")
               .setAttribute("value", doc.c_intvl);
+            document.getElementById("led_lvls_min").value = doc.l_min;
+            document.getElementById("led_lvls_max").value = doc.l_max;
+            document.getElementById("led_step").value = doc.l_step;
             if (doc.use_led != 1) {
               document.getElementById("led_on_lab").style.display = "none";
             } else {
               document.getElementById("led_on").checked = doc.led_on == 1;
+              if (document.getElementById("led_on").checked) {
+                document.getElementById("led_lvls_lab").style.display = "flex";
+                document.getElementById("led_step_lab").style.display = "flex";
+              }
             }
             document.getElementById("sw_to_sap").checked = doc.sw_to_sap == 1;
           }
@@ -840,8 +899,15 @@
       document
         .getElementById("c_intvl")
         .addEventListener("input", enableBtnSave);
+      document.getElementById("led_on").addEventListener("input", showLedsData);
       document
-        .getElementById("led_on")
+        .getElementById("led_lvls_max")
+        .addEventListener("input", enableBtnSave);
+      document
+        .getElementById("led_lvls_min")
+        .addEventListener("input", enableBtnSave);
+      document
+        .getElementById("led_step")
         .addEventListener("input", enableBtnSave);
       document
         .getElementById("sw_to_sap")

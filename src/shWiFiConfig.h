@@ -22,13 +22,14 @@ private:
   bool toUp = false;
   int8_t pin = -1;
   bool use_led = true;
-  int16_t max_pwm = 250;
+  int16_t max_pwm = 1023; // ШИМ 10-битный (0..1023)
   int16_t min_pwm = 0;
+  int8_t pwm_step = 2;
   int16_t pwr_value = max_pwm;
   void writeLed(int16_t _value);
+  void setPwmData();
 #if defined(ARDUINO_ARCH_ESP32)
   bool led_attached = false;
-  void setPwmData();
 #else
   bool led_attached = true; // на ESP8266 analogWrite не требует предварительной привязки пина
 #endif
@@ -42,13 +43,8 @@ public:
   void digitalCheck();
   void analogCheck();
   void setUseLed(bool _use, WiFiMode_t _cur_mode);
-  void setLevelsForPWM(int16_t _max, int16_t _min);
+  void setLevelsForPWM(int16_t _max, int16_t _min, int8_t _step = 2);
 };
-
-inline LedState led;
-
-inline void changeLedState() { led.analogCheck(); }
-inline void changeLedState1() { led.digitalCheck(); }
 
 void LedState::writeLed(int16_t _value)
 {
@@ -64,7 +60,6 @@ void LedState::writeLed(int16_t _value)
 #endif
 }
 
-#if defined(ARDUINO_ARCH_ESP32)
 void LedState::setPwmData()
 {
   if (pin < 0)
@@ -72,7 +67,9 @@ void LedState::setPwmData()
     led_attached = false;
     return;
   }
-  else if (!led_attached)
+
+#if defined(ARDUINO_ARCH_ESP32)
+  if (!led_attached)
   {
 #if ESP_ARDUINO_VERSION_MAJOR < 3
     ledcSetup(0, 1000, 10);
@@ -82,8 +79,12 @@ void LedState::setPwmData()
     led_attached = ledcAttach(pin, 1000, 10);
 #endif
   }
-}
+#elif defined(ARDUINO_ARCH_ESP8266)
+  // на ESP8266 analogWriteResolution() задает глобальную шкалу ШИМ для всех пинов
+  analogWriteResolution(10);
+  led_attached = true;
 #endif
+}
 
 LedState::LedState() {}
 
@@ -99,9 +100,7 @@ void LedState::setPin(int8_t _pin)
   if (pin >= 0)
   {
     pinMode(pin, OUTPUT);
-#if defined(ARDUINO_ARCH_ESP32)
     setPwmData();
-#endif
   }
 }
 
@@ -112,14 +111,15 @@ void LedState::init(uint32_t interval, bool force)
   {
     return;
   }
-#if defined(ARDUINO_ARCH_ESP32)
+
   setPwmData();
-#endif
+
   if (use_led || force)
   {
     toUp = false;
     writeLed(1023);
-    blink.attach_ms(interval, changeLedState1);
+    blink.attach_ms(interval, [this]()
+                    { digitalCheck(); });
   }
   else
   {
@@ -134,15 +134,16 @@ void LedState::init()
   {
     return;
   }
-#if defined(ARDUINO_ARCH_ESP32)
+
   setPwmData();
-#endif
+
   if (use_led)
   {
     pwr_value = max_pwm;
     toUp = false;
     writeLed(max_pwm);
-    blink.attach_ms(10, changeLedState);
+    blink.attach_ms(10, [this]()
+                    { analogCheck(); });
   }
   else
   {
@@ -196,10 +197,16 @@ void LedState::analogCheck()
   {
     writeLed(pwr_value);
 
-    (toUp) ? pwr_value++ : pwr_value--;
+    if (pwm_step < 1)
+    {
+      pwm_step = 1;
+    }
+
+    pwr_value += (toUp) ? pwm_step : -pwm_step;
     if (pwr_value >= max_pwm || pwr_value <= min_pwm)
     {
       toUp = !toUp;
+      pwr_value = (pwr_value >= max_pwm) ? max_pwm : min_pwm;
     }
   }
 }
@@ -207,16 +214,25 @@ void LedState::analogCheck()
 void LedState::setUseLed(bool _use, WiFiMode_t _cur_mode)
 {
   use_led = _use;
-#if defined(ARDUINO_ARCH_ESP32)
   setPwmData();
-#endif
   (use_led) ? startLed(_cur_mode) : stopLed();
 }
 
-void LedState::setLevelsForPWM(int16_t _max, int16_t _min)
+void LedState::setLevelsForPWM(int16_t _max, int16_t _min, int8_t _step)
 {
-  max_pwm = (_max < 1024) ? ((_max >= 0) ? _max : 0) : 1023;
-  min_pwm = (_min < 1024) ? ((_min >= 0) ? _min : 0) : 1023;
+  int16_t mx = (_max < 1024) ? ((_max >= 0) ? _max : 0) : 1023;
+  int16_t mn = (_min < 1024) ? ((_min >= 0) ? _min : 0) : 1023;
+  if (mx < mn)
+  {
+    int16_t tmp = mx;
+    mx = mn;
+    mn = tmp;
+  }
+  max_pwm = mx;
+  min_pwm = mn;
+  pwm_step = (_step < 1) ? 1 : ((_step > 10) ? 10 : _step);
+  pwr_value = (pwr_value > max_pwm) ? max_pwm
+                                    : ((pwr_value < min_pwm) ? min_pwm : pwr_value);
 }
 
 // ==== shWiFiConfig class ===========================
@@ -386,10 +402,11 @@ public:
   /**
    * @brief установить значения ШИМ для максимальной и минимальной яркости индикаторного светодиода в режиме подключения к точке доступа (STA); т.к. светодиод подключается в обратной полярности (катодом к пину, анодом к VCC), максимальной яркости светодиода будет соответствовать минимальное значение ШИМ; максимальные значения - 1023
    *
-   * @param _max максимальный уровень ШИМ (для минимальной яркости светодиода)
-   * @param _min минимальный уровень ШИМ (для максимальной яркости светодиода)
+   * @param _max максимальный уровень ШИМ (для минимальной яркости светодиода); 0..1023
+   * @param _min минимальный уровень ШИМ (для максимальной яркости светодиода); 0..1023
+   * @param _step шаг изменения уровня ШИМ (чем больше, тем быстрее мигает светодиод); 1..10
    */
-  void setLedPwmLevels(int16_t _max, int16_t _min);
+  void setLedPwmLevels(int16_t _max, int16_t _min, int8_t _step = 2);
 
   /**
    * @brief установить логин и пароль для доступа к Web-тнтерфейсу модуля
@@ -702,6 +719,7 @@ protected:
   bool use_eeprom = false;
 
   shCrypt crypt_data;
+  LedState led;
 
   // ==== AP + STA ================================
   bool ap_sta_mode = false;
@@ -712,6 +730,9 @@ protected:
   String admPass = WC_DEFAULT_ADMIN_PASSWORD;
   bool useLed = true;
   bool ledOn = true;
+  uint16_t ledMax = 1023;
+  uint16_t ledMin = 0;
+  uint8_t ledStep = 2;
   int8_t ledPin = -1;
 
   uint8_t eepromStartIndex = WC_DEFAULT_EEPROM_START_INDEX;
@@ -745,6 +766,10 @@ protected:
   bool readBoolSetting(const DynamicJsonDocument &doc,
                        const char *key,
                        bool &target);
+  bool readInt32Setting(const DynamicJsonDocument &doc,
+                        const char *key,
+                        uint32_t &target,
+                        const uint32_t &_def_data);
 
   void readJsonSetting(DynamicJsonDocument &doc,
                        bool toReWrite = false);
@@ -1104,19 +1129,44 @@ bool shWiFiConfig::readBoolSetting(const DynamicJsonDocument &doc,
   return (true);
 }
 
+bool shWiFiConfig::readInt32Setting(const DynamicJsonDocument &doc,
+                                    const char *key,
+                                    uint32_t &target,
+                                    const uint32_t &_def_data)
+{
+  if (doc[key].isNull() ||
+      (doc[key].is<const char *>() && doc[key].as<const char *>()[0] == '\0'))
+  {
+    target = _def_data;
+    return (false);
+  }
+
+  target = doc[key].as<uint32_t>();
+  return (true);
+}
+
 void shWiFiConfig::readJsonSetting(DynamicJsonDocument &doc,
                                    bool toReWrite)
 {
   bool crpt = false;
 
-  if (!doc[check_interval_str].isNull())
+  uint32_t ci = checkInterval / 1000ul;
+  if (readInt32Setting(doc, check_interval_str, ci, ci))
   {
-    checkInterval = doc[check_interval_str].as<uint32_t>() * 1000;
-    if (checkInterval > 600000)
-    {
-      checkInterval = 600000;
-    }
+    checkInterval = (ci > 600ul) ? 600000ul : ci * 1000ul;
   }
+  uint32_t x = ledMax;
+  uint32_t y = ledMin;
+  uint32_t z = ledStep;
+  readInt32Setting(doc, led_max_str, x, (uint32_t)ledMax);
+  readInt32Setting(doc, led_min_str, y, (uint32_t)ledMin);
+  readInt32Setting(doc, led_step_str, z, (uint32_t)ledStep);
+  x = (x > 1023) ? 1023 : x;
+  y = (y > 1023) ? 1023 : y;
+  z = (z < 1) ? 1 : ((z > 10) ? 10 : z);
+  setLedPwmLevels((int16_t)x, (int16_t)y, (int8_t)z);
+
+  readBoolSetting(doc, use_combo_mode_str, useComboMode);
 
   readBoolSetting(doc, static_ip_str, staticIP);
   readBoolSetting(doc, ap_sta_mode_str, ap_sta_mode);
@@ -1176,6 +1226,9 @@ void shWiFiConfig::writeSettingInJson(DynamicJsonDocument &doc, bool to_crypt)
   doc[ap_sta_mode_str] = (uint8_t)ap_sta_mode;
   doc[use_adm_pass_str] = (uint8_t)useAdmPass;
   doc[led_on_off_str] = (uint8_t)ledOn;
+  doc[led_max_str] = ledMax;
+  doc[led_min_str] = ledMin;
+  doc[led_step_str] = ledStep;
   doc[crypt_on_off_str] = (uint8_t)crypt_data.getCryptState();
   doc[check_interval_str] = checkInterval / 1000;
   doc[switch_to_softap_str] = (uint8_t)switchToSoftApFlag;
@@ -1395,9 +1448,20 @@ void shWiFiConfig::setLedOnMode(bool mode_on)
   led.setUseLed(mode_on, curMode);
 }
 
-void shWiFiConfig::setLedPwmLevels(int16_t _max, int16_t _min)
+void shWiFiConfig::setLedPwmLevels(int16_t _max, int16_t _min, int8_t _step)
 {
-  led.setLevelsForPWM(_max, _min);
+  int16_t mx = (_max < 1024) ? ((_max >= 0) ? _max : 0) : 1023;
+  int16_t mn = (_min < 1024) ? ((_min >= 0) ? _min : 0) : 1023;
+  if (mx < mn)
+  {
+    int16_t tmp = mx;
+    mx = mn;
+    mn = tmp;
+  }
+  ledMax = mx;
+  ledMin = mn;
+  ledStep = (_step < 1) ? 1 : ((_step > 10) ? 10 : _step);
+  led.setLevelsForPWM(ledMax, ledMin, ledStep);
 }
 
 void shWiFiConfig::setAdminData(const String &name, const String &pass)
