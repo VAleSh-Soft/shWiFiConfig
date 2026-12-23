@@ -832,8 +832,8 @@ void shWiFiConfig::handleReadSetting()
   DynamicJsonDocument doc(WFC_CONFIG_SIZE);
 
   writeSettingInJson(doc);
-  doc[use_combo_mode_str] = (uint8_t)useComboMode;
-  doc[use_led_str] = (uint8_t)useLed;
+  doc[wfc_use_combo_mode_str] = (uint8_t)useComboMode;
+  doc[wfc_use_led_str] = (uint8_t)useLed;
 
   String json = "";
   serializeJson(doc, json);
@@ -865,48 +865,48 @@ void shWiFiConfig::handleWriteSetting()
   badPassword = false;
 
   // определить необходимость перезагрузки модуля
-  bool reconnect = (!doc[ssid_str].isNull() && staSsid != doc[ssid_str].as<String>()) ||
-                   (!doc[pass_str].isNull() && staPass != doc[pass_str].as<String>());
+  bool reconnect = (!doc[wfc_ssid_str].isNull() && staSsid != doc[wfc_ssid_str].as<String>()) ||
+                   (!doc[wfc_pass_str].isNull() && staPass != doc[wfc_pass_str].as<String>());
   if (!reconnect)
   {
-    reconnect = !doc[static_ip_str].isNull() &&
-                staticIP != (bool)doc[static_ip_str].as<uint8_t>();
+    reconnect = !doc[wfc_static_ip_str].isNull() &&
+                staticIP != (bool)doc[wfc_static_ip_str].as<uint8_t>();
     if (!reconnect && staticIP)
     {
       IPAddress ip;
-      reconnect = (ip.fromString(doc[ip_str].as<String>()) &&
+      reconnect = (ip.fromString(doc[wfc_ip_str].as<String>()) &&
                    ((uint32_t)ip != (uint32_t)staIP)) ||
-                  (ip.fromString(doc[gateway_str].as<String>()) &&
+                  (ip.fromString(doc[wfc_gateway_str].as<String>()) &&
                    ((uint32_t)ip != (uint32_t)staGateway)) ||
-                  (ip.fromString(doc[mask_str].as<String>()) &&
+                  (ip.fromString(doc[wfc_mask_str].as<String>()) &&
                    ((uint32_t)ip != (uint32_t)staMask)) ||
-                  (ip.fromString(doc[dns1_str].as<String>()) &&
+                  (ip.fromString(doc[wfc_dns1_str].as<String>()) &&
                    ((uint32_t)ip != (uint32_t)staDns1)) ||
-                  (ip.fromString(doc[dns2_str].as<String>()) &&
+                  (ip.fromString(doc[wfc_dns2_str].as<String>()) &&
                    ((uint32_t)ip != (uint32_t)staDns2));
     }
   }
   if (!reconnect && (curMode == WIFI_AP || curMode == WIFI_AP_STA))
   {
-    reconnect = (!doc[ap_ssid_str].isNull() && apSsid != doc[ap_ssid_str].as<String>()) ||
-                (!doc[ap_pass_str].isNull() && apPass != doc[ap_pass_str].as<String>());
+    reconnect = (!doc[wfc_ap_ssid_str].isNull() && apSsid != doc[wfc_ap_ssid_str].as<String>()) ||
+                (!doc[wfc_ap_pass_str].isNull() && apPass != doc[wfc_ap_pass_str].as<String>());
     if (!reconnect)
     {
       IPAddress ip;
-      reconnect = (ip.fromString(doc[ap_ip_str].as<String>()) &&
+      reconnect = (ip.fromString(doc[wfc_ap_ip_str].as<String>()) &&
                    ((uint32_t)ip != (uint32_t)apIP)) ||
-                  (ip.fromString(doc[ap_mask_str].as<String>()) &&
+                  (ip.fromString(doc[wfc_ap_mask_str].as<String>()) &&
                    ((uint32_t)ip != (uint32_t)apMask));
     }
   }
   if (!reconnect)
   {
-    reconnect = !doc[ap_sta_mode_str].isNull() &&
-                ap_sta_mode != (bool)doc[ap_sta_mode_str].as<uint8_t>();
+    reconnect = !doc[wfc_ap_sta_mode_str].isNull() &&
+                ap_sta_mode != (bool)doc[wfc_ap_sta_mode_str].as<uint8_t>();
   }
 
   // при получении данных из формы флаг шифрования не использовать
-  doc[crypt_on_off_str] = (uint8_t)false;
+  doc[wfc_crypt_on_off_str] = (uint8_t)false;
   readJsonSetting(doc);
   save_config();
 
@@ -1151,52 +1151,52 @@ void shWiFiConfig::readJsonSetting(DynamicJsonDocument &doc,
   bool crpt = false;
 
   uint32_t ci = checkInterval / 1000ul;
-  if (readInt32Setting(doc, check_interval_str, ci, ci))
+  if (readInt32Setting(doc, wfc_check_interval_str, ci, ci))
   {
     checkInterval = (ci > 600ul) ? 600000ul : ci * 1000ul;
   }
   uint32_t x = ledMax;
   uint32_t y = ledMin;
   uint32_t z = ledStep;
-  readInt32Setting(doc, led_max_str, x, (uint32_t)ledMax);
-  readInt32Setting(doc, led_min_str, y, (uint32_t)ledMin);
-  readInt32Setting(doc, led_step_str, z, (uint32_t)ledStep);
+  readInt32Setting(doc, wfc_led_max_str, x, (uint32_t)ledMax);
+  readInt32Setting(doc, wfc_led_min_str, y, (uint32_t)ledMin);
+  readInt32Setting(doc, wfc_led_step_str, z, (uint32_t)ledStep);
   x = (x > 1023) ? 1023 : x;
   y = (y > 1023) ? 1023 : y;
   z = (z < 1) ? 1 : ((z > 10) ? 10 : z);
   setLedPwmLevels((int16_t)x, (int16_t)y, (int8_t)z);
 
-  readBoolSetting(doc, use_combo_mode_str, useComboMode);
+  readBoolSetting(doc, wfc_use_combo_mode_str, useComboMode);
 
-  readBoolSetting(doc, static_ip_str, staticIP);
-  readBoolSetting(doc, ap_sta_mode_str, ap_sta_mode);
-  readBoolSetting(doc, use_adm_pass_str, useAdmPass);
-  readBoolSetting(doc, led_on_off_str, ledOn);
-  readBoolSetting(doc, crypt_on_off_str, crpt);
-  readBoolSetting(doc, switch_to_softap_str, switchToSoftApFlag);
+  readBoolSetting(doc, wfc_static_ip_str, staticIP);
+  readBoolSetting(doc, wfc_ap_sta_mode_str, ap_sta_mode);
+  readBoolSetting(doc, wfc_use_adm_pass_str, useAdmPass);
+  readBoolSetting(doc, wfc_led_on_off_str, ledOn);
+  readBoolSetting(doc, wfc_crypt_on_off_str, crpt);
+  readBoolSetting(doc, wfc_switch_to_softap_str, switchToSoftApFlag);
 
   staMode = (useComboMode && ap_sta_mode) ? WIFI_AP_STA : WIFI_STA;
 
   led.setUseLed(ledOn, curMode);
 
-  readStringSetting(doc, ap_ssid_str, apSsid, 0, crpt, 1, 32, false);
-  readStringSetting(doc, ap_pass_str, apPass, 1, crpt, 0, 63, true);
-  readStringSetting(doc, ssid_str, staSsid, 0, false, 0, 32, true);
-  readStringSetting(doc, pass_str, staPass, 2, crpt, 0, 63, true);
-  readStringSetting(doc, a_name_str, admName, 3, crpt, 5, 16, false);
-  readStringSetting(doc, a_pass_str, admPass, 4, crpt, 8, 63, false);
+  readStringSetting(doc, wfc_ap_ssid_str, apSsid, 0, crpt, 1, 32, false);
+  readStringSetting(doc, wfc_ap_pass_str, apPass, 1, crpt, 0, 63, true);
+  readStringSetting(doc, wfc_ssid_str, staSsid, 0, false, 0, 32, true);
+  readStringSetting(doc, wfc_pass_str, staPass, 2, crpt, 0, 63, true);
+  readStringSetting(doc, wfc_a_name_str, admName, 3, crpt, 5, 16, false);
+  readStringSetting(doc, wfc_a_pass_str, admPass, 4, crpt, 8, 63, false);
 
   // имя и пароль администратора могли измениться - область авторизации нужно пересчитать
   cached_realm = "";
 
-  readIpSetting(doc, ap_ip_str, apIP);
-  readIpSetting(doc, ap_gateway_str, apGateway);
-  readIpSetting(doc, ap_mask_str, apMask);
-  readIpSetting(doc, ip_str, staIP);
-  readIpSetting(doc, gateway_str, staGateway);
-  readIpSetting(doc, mask_str, staMask);
-  readIpSetting(doc, dns1_str, staDns1);
-  readIpSetting(doc, dns2_str, staDns2);
+  readIpSetting(doc, wfc_ap_ip_str, apIP);
+  readIpSetting(doc, wfc_ap_gateway_str, apGateway);
+  readIpSetting(doc, wfc_ap_mask_str, apMask);
+  readIpSetting(doc, wfc_ip_str, staIP);
+  readIpSetting(doc, wfc_gateway_str, staGateway);
+  readIpSetting(doc, wfc_mask_str, staMask);
+  readIpSetting(doc, wfc_dns1_str, staDns1);
+  readIpSetting(doc, wfc_dns2_str, staDns2);
 
   // если флаг шифрования в прочитанных настройках не совпадает с установленным, то перезаписать настройки
   if (crpt != crypt_data.getCryptState() && toReWrite)
@@ -1208,30 +1208,30 @@ void shWiFiConfig::readJsonSetting(DynamicJsonDocument &doc,
 
 void shWiFiConfig::writeSettingInJson(DynamicJsonDocument &doc, bool to_crypt)
 {
-  doc[ap_ssid_str] = (to_crypt) ? crypt_data.encode(apSsid, 0) : apSsid;
-  doc[ap_pass_str] = (to_crypt) ? crypt_data.encode(apPass, 1) : apPass;
-  doc[ssid_str] = staSsid;
-  doc[pass_str] = (to_crypt) ? crypt_data.encode(staPass, 2) : staPass;
-  doc[a_name_str] = (to_crypt) ? crypt_data.encode(admName, 3) : admName;
-  doc[a_pass_str] = (to_crypt) ? crypt_data.encode(admPass, 4) : admPass;
-  doc[ap_ip_str] = apIP.toString();
-  doc[ap_gateway_str] = apGateway.toString();
-  doc[ap_mask_str] = apMask.toString();
-  doc[static_ip_str] = (uint8_t)staticIP;
-  doc[ip_str] = staIP.toString();
-  doc[gateway_str] = staGateway.toString();
-  doc[mask_str] = staMask.toString();
-  doc[dns1_str] = staDns1.toString();
-  doc[dns2_str] = staDns2.toString();
-  doc[ap_sta_mode_str] = (uint8_t)ap_sta_mode;
-  doc[use_adm_pass_str] = (uint8_t)useAdmPass;
-  doc[led_on_off_str] = (uint8_t)ledOn;
-  doc[led_max_str] = ledMax;
-  doc[led_min_str] = ledMin;
-  doc[led_step_str] = ledStep;
-  doc[crypt_on_off_str] = (uint8_t)crypt_data.getCryptState();
-  doc[check_interval_str] = checkInterval / 1000;
-  doc[switch_to_softap_str] = (uint8_t)switchToSoftApFlag;
+  doc[wfc_ap_ssid_str] = (to_crypt) ? crypt_data.encode(apSsid, 0) : apSsid;
+  doc[wfc_ap_pass_str] = (to_crypt) ? crypt_data.encode(apPass, 1) : apPass;
+  doc[wfc_ssid_str] = staSsid;
+  doc[wfc_pass_str] = (to_crypt) ? crypt_data.encode(staPass, 2) : staPass;
+  doc[wfc_a_name_str] = (to_crypt) ? crypt_data.encode(admName, 3) : admName;
+  doc[wfc_a_pass_str] = (to_crypt) ? crypt_data.encode(admPass, 4) : admPass;
+  doc[wfc_ap_ip_str] = apIP.toString();
+  doc[wfc_ap_gateway_str] = apGateway.toString();
+  doc[wfc_ap_mask_str] = apMask.toString();
+  doc[wfc_static_ip_str] = (uint8_t)staticIP;
+  doc[wfc_ip_str] = staIP.toString();
+  doc[wfc_gateway_str] = staGateway.toString();
+  doc[wfc_mask_str] = staMask.toString();
+  doc[wfc_dns1_str] = staDns1.toString();
+  doc[wfc_dns2_str] = staDns2.toString();
+  doc[wfc_ap_sta_mode_str] = (uint8_t)ap_sta_mode;
+  doc[wfc_use_adm_pass_str] = (uint8_t)useAdmPass;
+  doc[wfc_led_on_off_str] = (uint8_t)ledOn;
+  doc[wfc_led_max_str] = ledMax;
+  doc[wfc_led_min_str] = ledMin;
+  doc[wfc_led_step_str] = ledStep;
+  doc[wfc_crypt_on_off_str] = (uint8_t)crypt_data.getCryptState();
+  doc[wfc_check_interval_str] = checkInterval / 1000;
+  doc[wfc_switch_to_softap_str] = (uint8_t)switchToSoftApFlag;
 }
 
 // проверка права доступа к Web-интерфейсу модуля;

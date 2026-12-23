@@ -126,12 +126,12 @@ void shWiFiConfigMini::handleWriteSetting()
   badPassword = false;
 
   // определить необходимость перезагрузки модуля
-  bool reconnect = (!doc[ssid_str].isNull() && staSsid != doc[ssid_str].as<String>()) ||
-                   (!doc[pass_str].isNull() && staPass != doc[pass_str].as<String>());
+  bool reconnect = (!doc[wfc_ssid_str].isNull() && staSsid != doc[wfc_ssid_str].as<String>()) ||
+                   (!doc[wfc_pass_str].isNull() && staPass != doc[wfc_pass_str].as<String>());
   if (!reconnect && (curMode == WIFI_AP || curMode == WIFI_AP_STA))
   {
-    reconnect = (!doc[ap_ssid_str].isNull() && apSsid != doc[ap_ssid_str].as<String>()) ||
-                (!doc[ap_pass_str].isNull() && apPass != doc[ap_pass_str].as<String>());
+    reconnect = (!doc[wfc_ap_ssid_str].isNull() && apSsid != doc[wfc_ap_ssid_str].as<String>()) ||
+                (!doc[wfc_ap_pass_str].isNull() && apPass != doc[wfc_ap_pass_str].as<String>());
   }
 
   readJsonSetting(doc);
@@ -221,18 +221,18 @@ bool shWiFiConfigMini::load_config()
 
 void shWiFiConfigMini::readJsonSetting(DynamicJsonDocument &doc)
 {
-  readStringSetting(doc, ap_ssid_str, apSsid, 1, 32, false);
-  readStringSetting(doc, ap_pass_str, apPass, 0, 63, true);
-  readStringSetting(doc, pass_str, staPass, 0, 63, true);
-  readStringSetting(doc, ssid_str, staSsid, 0, 32, true);
+  readStringSetting(doc, wfc_ap_ssid_str, apSsid, 1, 32, false);
+  readStringSetting(doc, wfc_ap_pass_str, apPass, 0, 63, true);
+  readStringSetting(doc, wfc_pass_str, staPass, 0, 63, true);
+  readStringSetting(doc, wfc_ssid_str, staSsid, 0, 32, true);
 }
 
 void shWiFiConfigMini::writeSettingInJson(DynamicJsonDocument &doc)
 {
-  doc[ap_ssid_str] = apSsid;
-  doc[ap_pass_str] = apPass;
-  doc[ssid_str] = staSsid;
-  doc[pass_str] = staPass;
+  doc[wfc_ap_ssid_str] = apSsid;
+  doc[wfc_ap_pass_str] = apPass;
+  doc[wfc_ssid_str] = staSsid;
+  doc[wfc_pass_str] = staPass;
 }
 
 bool shWiFiConfigMini::readStringSetting(const DynamicJsonDocument &doc,
