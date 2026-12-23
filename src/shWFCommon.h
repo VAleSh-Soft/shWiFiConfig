@@ -156,8 +156,8 @@ protected:
 
   String get_ap_list();
 
-  bool load_from_file(DynamicJsonDocument &doc,
-                      DeserializationError &error);
+  bool load_config_from_file(DynamicJsonDocument &doc,
+                             DeserializationError &error);
   bool save_config_to_file(DynamicJsonDocument &doc);
 
   void set_ap_ssid(const String &ap_ssid);
@@ -713,8 +713,8 @@ String shWiFiCommon::get_ap_list()
   return (json);
 }
 
-bool shWiFiCommon::load_from_file(DynamicJsonDocument &doc,
-                                  DeserializationError &error)
+bool shWiFiCommon::load_config_from_file(DynamicJsonDocument &doc,
+                                         DeserializationError &error)
 {
   File configFile;
   // exists/open/deserializeJson/close тоже блокируют CPU в flash - см.

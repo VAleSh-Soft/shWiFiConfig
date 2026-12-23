@@ -189,7 +189,7 @@ bool shWiFiConfigMini::load_config()
   DynamicJsonDocument doc(WFC_CONFIG_SIZE);
   DeserializationError error;
 
-  result = load_from_file(doc, error);
+  result = load_config_from_file(doc, error);
 
   if (!result)
   {

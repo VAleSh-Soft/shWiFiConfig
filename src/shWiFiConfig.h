@@ -748,8 +748,8 @@ protected:
 
   bool save_config();
   bool load_config();
-  bool load_from_eeprom(DynamicJsonDocument &doc,
-                        DeserializationError &error);
+  bool load_config_from_eeprom(DynamicJsonDocument &doc,
+                               DeserializationError &error);
   bool save_config_to_eeprom(DynamicJsonDocument &doc);
 
   bool readStringSetting(const DynamicJsonDocument &doc,
@@ -983,8 +983,8 @@ bool shWiFiConfig::load_config()
   DynamicJsonDocument doc(WFC_CONFIG_SIZE);
   DeserializationError error;
 
-  result = (use_eeprom) ? load_from_eeprom(doc, error)
-                        : load_from_file(doc, error);
+  result = (use_eeprom) ? load_config_from_eeprom(doc, error)
+                        : load_config_from_file(doc, error);
 
   if (!result)
   {
@@ -1014,8 +1014,8 @@ bool shWiFiConfig::load_config()
   return (result);
 }
 
-bool shWiFiConfig::load_from_eeprom(DynamicJsonDocument &doc,
-                                    DeserializationError &error)
+bool shWiFiConfig::load_config_from_eeprom(DynamicJsonDocument &doc,
+                                           DeserializationError &error)
 {
   WFC_PRINTLN(F("Load WiFi settings from EEPROM"));
 
